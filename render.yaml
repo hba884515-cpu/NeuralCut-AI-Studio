@@ -1,0 +1,14 @@
+services:
+  - type: web
+    name: neuralcut-ai-studio
+    runtime: node
+    region: singapore
+    plan: free
+    buildCommand: npm install && mkdir -p fonts && curl -fsSL "https://github.com/google/fonts/raw/main/ofl/bevietnampro/BeVietnamPro-Bold.ttf" -o fonts/BeVietnamPro-Bold.ttf || true
+    startCommand: node server.js
+    healthCheckPath: /healthz
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: GEMINI_API_KEY
+        sync: false

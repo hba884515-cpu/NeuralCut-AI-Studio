@@ -1,0 +1,12 @@
+node_modules/
+.env
+.deploy_token
+.render_token
+deploy_to_render.js
+uploads/
+outputs/
+work/
+fonts/
+data/sessions.json
+*.log
+.DS_Store

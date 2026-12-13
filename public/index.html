@@ -1,0 +1,1095 @@
+<!DOCTYPE html>
+<html lang="vi" data-theme="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>NeuralCut AI Studio — Nền Tảng Edit Video AI Thế Hệ Mới</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;600;700;800&family=JetBrains+Mono:wght@500;700&family=Orbitron:wght@600;700;800&family=Space+Grotesk:wght@500;600;700&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="/styles.css" />
+</head>
+<body class="auth-locked">
+  <div class="ai-backdrop" aria-hidden="true"></div>
+  <div class="ai-backdrop-mesh" aria-hidden="true"></div>
+  <div class="ai-hud-grid" aria-hidden="true"></div>
+  <div class="ai-scanner-rings" aria-hidden="true"></div>
+  <canvas id="neuralCanvas" aria-hidden="true"></canvas>
+
+  <!-- FULL-SCREEN AI AUTHENTICATION GATEWAY -->
+  <section class="auth-gate" id="authGate">
+    <button class="icon-btn gate-theme-btn" id="btnGateThemeToggle" title="Chuyển Dark / Light Mode">☀️</button>
+    <div class="auth-gate-shell">
+      <div class="glass-card auth-gate-brand">
+        <div>
+          <div class="hud-core-chip">🧠 NEURALCUT AI CORE • SYSTEM v3.0</div>
+          <h1 class="hero-title" style="margin-top:16px;">
+            Không Gian Dựng Video <span class="gradient-text">Trí Tuệ Nhân Tạo</span>
+          </h1>
+          <p class="hero-desc" style="margin-bottom:20px;">
+            Đăng nhập hoặc tạo tài khoản mới để mở khóa toàn bộ AI Video Studio: tự động nghe & tạo phụ đề tiếng Việt,
+            cắt khoảng lặng thông minh, bộ lọc Cyber Blue và Timeline 3 Track thời gian thực.
+          </p>
+        </div>
+
+        <div class="auth-pillar-grid">
+          <div class="auth-pillar">
+            <strong>⚡ AI Auto-Cut & Subtitles</strong>
+            <span>FFmpeg + Gemini tự động nhận diện nhịp nói & chèn phụ đề</span>
+          </div>
+          <div class="auth-pillar">
+            <strong>🎞️ Timeline Multi-Track</strong>
+            <span>Đồng bộ Video, Âm thanh BGM và từng câu phụ đề trực quan</span>
+          </div>
+          <div class="auth-pillar">
+            <strong>📐 9:16 • 16:9 • 1:1</strong>
+            <span>Chuyển khung tự động chuẩn TikTok, Reels & YouTube</span>
+          </div>
+          <div class="auth-pillar">
+            <strong>✨ Kho Mẫu & Hướng Dẫn</strong>
+            <span>Áp dụng preset chuyên nghiệp chỉ 1 click</span>
+          </div>
+        </div>
+
+        <div class="tech-telemetry-bar">
+          <span>STATUS: ONLINE</span>
+          <span>•</span>
+          <span>ENGINE: FFMPEG + GEMINI AI</span>
+          <span>•</span>
+          <span>DEFAULT LOGIN: admin / 123456</span>
+        </div>
+      </div>
+
+      <div class="glass-card auth-gate-panel">
+        <div class="hero-eyebrow" style="margin-bottom:12px;">🔐 CỔNG TRUY CẬP WORKSPACE</div>
+        <h2 style="margin:0 0 6px; font-size:22px; font-weight:800;">Đăng Nhập / Đăng Ký Studio</h2>
+        <p style="margin:0; font-size:13px; color:var(--text-muted);">
+          Sử dụng tài khoản <strong>admin</strong> / <strong>123456</strong> hoặc đăng ký tài khoản riêng của bạn.
+        </p>
+
+        <div class="auth-tabs">
+          <button type="button" class="chip-btn active" id="gateTabLoginBtn">Đăng nhập</button>
+          <button type="button" class="chip-btn" id="gateTabRegisterBtn">Đăng ký mới</button>
+        </div>
+
+        <form class="form-stack" id="gateAuthForm">
+          <div id="gateRegisterNameWrap" style="display:none;">
+            <label class="control-label" style="margin-bottom:4px;">Tên hiển thị</label>
+            <input type="text" class="input" id="gateDisplayName" placeholder="VD: Studio Sáng Tạo" />
+          </div>
+          <div>
+            <label class="control-label" style="margin-bottom:4px;">Tên đăng nhập</label>
+            <input type="text" class="input" id="gateUsername" value="admin" required />
+          </div>
+          <div>
+            <label class="control-label" style="margin-bottom:4px;">Mật khẩu</label>
+            <input type="password" class="input" id="gatePassword" value="123456" required />
+          </div>
+          <div id="gateErrorMsg" style="color:var(--rose-400); font-size:12.5px; min-height:18px;"></div>
+          <button type="submit" class="btn btn-neon btn-lg" id="btnGateSubmit">🚀 Đăng Nhập Vào Studio</button>
+          <button type="button" class="btn btn-ghost btn-sm" id="btnGateQuickFill">Điền nhanh tài khoản mặc định (admin / 123456)</button>
+        </form>
+      </div>
+    </div>
+  </section>
+
+  <div class="app-shell">
+    <!-- TOP SAAS NAVBAR -->
+    <header class="top-nav">
+      <div class="brand-wrap" data-nav="home">
+        <div class="brand-orb">NC</div>
+        <div class="brand-text">
+          <span class="brand-title">NEURALCUT AI STUDIO</span>
+          <span class="brand-sub">SaaS Video Intelligence Engine</span>
+        </div>
+      </div>
+
+      <nav class="nav-pills" id="mainNav" aria-label="Điều hướng chính">
+        <button class="nav-pill active" data-view="home">🏠 Trang chủ</button>
+        <button class="nav-pill" data-view="brain">🧠 Bộ Não AI</button>
+        <button class="nav-pill" data-view="editor">🎬 Trình chỉnh sửa</button>
+        <button class="nav-pill" data-view="templates">✨ Kho mẫu</button>
+        <button class="nav-pill" data-view="results">🎁 Trả kết quả</button>
+        <button class="nav-pill" data-view="projects">📁 Dự án & Kho Media</button>
+        <button class="nav-pill" data-view="guide">📖 Hướng dẫn</button>
+      </nav>
+
+      <div class="nav-actions">
+        <button class="status-chip" id="btnKeyStatus" title="Cấu hình Gemini API Key">
+          <span class="dot" id="geminiDot"></span>
+          <span id="geminiLabel">Gemini Ready</span>
+        </button>
+        <button class="icon-btn" id="btnThemeToggle" title="Chuyển Dark / Light Mode">🌙</button>
+        <button class="btn btn-primary btn-sm" id="btnAuthAction">Đăng nhập</button>
+      </div>
+    </header>
+
+    <main class="main-content">
+      <!-- ==================== 1. TRANG CHỦ ==================== -->
+      <section class="view-section active" id="view-home">
+        <div class="hero-grid">
+          <div class="glass-card hero-card">
+            <div>
+              <div class="hero-eyebrow">⚡ AI VIDEO SAAS • GEMINI + FFMPEG ENGINE</div>
+              <h1 class="hero-title">
+                Dựng Video Tự Động Bằng <span class="gradient-text">Trí Tuệ Nhân Tạo</span> Trong Vài Giây
+              </h1>
+              <p class="hero-desc">
+                Tải lên video thô hoặc bộ ảnh sản phẩm, AI tự động nhận diện khoảng lặng, viết phụ đề tiếng Việt,
+                gợi ý Hook giữ chân người xem, căn tỷ lệ 9:16 / 16:9 / 1:1 và render hoàn chỉnh trực tiếp trên Workspace của bạn.
+              </p>
+              <div class="hero-cta-row">
+                <button class="btn btn-neon btn-lg" id="btnHeroStart">🧠 Mở Bộ Não AI Ngay</button>
+                <button class="btn btn-ghost btn-lg" data-goto="templates">✨ Chọn Từ Kho Mẫu</button>
+                <button class="btn btn-ghost btn-lg" data-goto="editor">🎬 Trình Chỉnh Sửa CapCut</button>
+              </div>
+            </div>
+
+            <div class="hero-metrics">
+              <div class="metric-box">
+                <strong>Bộ Não Tự Hành</strong>
+                <span>Tự nhìn ảnh + nghe tiếng & edit 100%</span>
+              </div>
+              <div class="metric-box">
+                <strong>Multi-Track</strong>
+                <span>Timeline Video • Âm thanh • Phụ đề</span>
+              </div>
+              <div class="metric-box">
+                <strong>9:16 / 16:9 / 1:1</strong>
+                <span>Xuất chuẩn TikTok, Reels & YouTube</span>
+              </div>
+            </div>
+          </div>
+
+          <div class="glass-card hero-showcase">
+            <div class="mock-studio-screen">
+              <div class="mock-topbar">
+                <div class="mock-dots"><i></i><i></i><i></i></div>
+                <span>NeuralCut AI Timeline Preview • 1080×1920</span>
+              </div>
+              <div class="mock-canvas">
+                <div class="mock-hook-pill">🔥 AI Hook: Bí mật tăng tỷ lệ giữ chân 82%</div>
+                <div class="mock-sub-pill">AI đang tự động căn nhịp và tạo phụ đề...</div>
+              </div>
+              <div class="mock-timeline">
+                <div class="mock-track">
+                  <div class="mock-seg clip-video" style="width: 44%">Video Cut #1</div>
+                  <div class="mock-seg clip-video" style="width: 30%">Zoom AI</div>
+                  <div class="mock-seg clip-video" style="width: 24%">Outro</div>
+                </div>
+                <div class="mock-track">
+                  <div class="mock-seg clip-audio" style="width: 98%">Voice + Neon Synth BGM (-14 LUFS)</div>
+                </div>
+                <div class="mock-track">
+                  <div class="mock-seg clip-sub" style="width: 32%">Phụ đề #1</div>
+                  <div class="mock-seg clip-sub" style="width: 36%">Phụ đề #2</div>
+                  <div class="mock-seg clip-sub" style="width: 26%">CTA</div>
+                </div>
+              </div>
+            </div>
+            <div style="display:flex; justify-content:space-between; align-items:center; gap:10px;">
+              <span class="badge badge-blue">Tài khoản mặc định: admin / 123456</span>
+              <button class="btn btn-primary btn-sm" id="btnHomeQuickLogin">Mở Dự án & Kho Video →</button>
+            </div>
+          </div>
+        </div>
+
+        <div class="feature-grid">
+          <div class="glass-card feature-card" data-goto="brain">
+            <div class="feature-icon">🧠</div>
+            <h3>Bộ Não AI Tự Edit 100%</h3>
+            <p>Chỉ cần thả video vào: Bộ Não tự đo thể loại (bán quần áo, giáo dục...), gợi ý tỷ lệ & lời đọc rồi tự xuất MP4.</p>
+          </div>
+          <div class="glass-card feature-card" data-goto="editor">
+            <div class="feature-icon">🎚️</div>
+            <h3>Trình Chỉnh Sửa Kiểu CapCut</h3>
+            <p>Tự tinh chỉnh Timeline 3 rãnh, chuyển cảnh xfade, hiệu ứng màu, phụ đề tiếng Việt & lồng tiếng TTS.</p>
+          </div>
+          <div class="glass-card feature-card" data-goto="templates">
+            <div class="feature-icon">✨</div>
+            <h3>Kho Mẫu Video Dựng Sẵn</h3>
+            <p>Chọn phong cách Hot Trend, Cinematic, Review sản phẩm 1:1 — nạp ngay vào Editor hoặc giao cho Bộ Não AI.</p>
+          </div>
+          <div class="glass-card feature-card" data-goto="projects">
+            <div class="feature-icon">📁</div>
+            <h3>Dự Án & Kho Video MP4</h3>
+            <p>Quản lý tập trung toàn bộ dự án, video gốc đã tải lên, nhập video mẫu và tải xuống thành phẩm MP4.</p>
+          </div>
+        </div>
+      </section>
+
+      <!-- ==================== 1B. BỘ NÃO AI TỰ HÀNH ==================== -->
+      <section class="view-section" id="view-brain">
+        <div class="page-header">
+          <div>
+            <h2 class="page-title">Bộ Não AI Tự Hành (Autopilot Director)</h2>
+            <p class="page-sub">
+              Kéo thả thanh <strong>⋮⋮</strong> trên bất kỳ khối nào để sắp xếp vị trí mượt mà hoặc bấm xếp thẳng 1 hàng / 1 cột. Đẩy video vào — video sẽ bay vào Bộ Não 3D đang quay, tự xử lý và truyền tín hiệu ra Khung Xem Thử + tab Trả Kết Quả.
+            </p>
+          </div>
+          <div style="display:flex; gap:8px; flex-wrap:wrap; align-items:center;">
+            <div class="subtabs-bar" id="brainLayoutBar" style="margin-bottom:0; padding:4px;">
+              <button type="button" class="mini-hud-btn active" data-board-mode="grid" title="Lưới 2 cột">⊞ Lưới</button>
+              <button type="button" class="mini-hud-btn" data-board-mode="row" title="Xếp thẳng 1 hàng ngang">☰ Thẳng 1 Hàng</button>
+              <button type="button" class="mini-hud-btn" data-board-mode="col" title="Xếp thẳng 1 cột dọc">▥ Thẳng 1 Cột</button>
+              <button type="button" class="mini-hud-btn" id="btnBrainResetLayout" title="Khôi phục mặc định">↺ Mặc định</button>
+            </div>
+            <button class="btn btn-ghost btn-sm" id="btnBrainMeasureOnly">🔍 Đo lường trước</button>
+            <button class="btn btn-neon" id="btnBrainExecute">⚡ Kích Hoạt Bộ Não Tự Động Edit</button>
+          </div>
+        </div>
+
+        <div class="brain-board" id="brainWorkspaceBoard">
+          <!-- MODULE 1: NẠP VIDEO CHO BỘ NÃO AI -->
+          <div class="glass-card brain-module" data-brain-panel="ingest" id="brainPanelIngest">
+            <div class="panel-drag-handle" data-drag-panel="ingest" title="Giữ chuột kéo di chuyển khối này sang vị trí khác">
+              <span class="drag-grip"><span class="drag-grip-dots">⋮⋮</span> 📥 1. NẠP VIDEO CHO BỘ NÃO AI</span>
+              <div class="panel-order-tools">
+                <span class="badge badge-blue" id="brainSelectedBadge">Chưa chọn tệp</span>
+                <button type="button" class="mini-hud-btn" data-toggle-wide="ingest" title="Mở rộng toàn hàng / 1 cột">↔</button>
+              </div>
+            </div>
+
+            <div class="dropzone" id="brainDropzone" style="padding:24px 16px;">
+              <input type="file" id="brainFileInput" accept="video/*,image/png,image/jpeg,image/webp" hidden />
+              <div class="drop-icon" style="width:52px; height:52px; font-size:22px;">📡</div>
+              <h3 style="margin:0 0 4px; font-size:16px;">Thả Video / Ảnh vào Hộp Nạp AI</h3>
+              <p style="margin:0 0 12px; font-size:12.5px; color:var(--text-muted);">
+                Video sau khi thả sẽ bay trực tiếp vào Lõi Bộ Não 3D để đo lường & xử lý tự động
+              </p>
+              <button type="button" class="btn btn-primary btn-sm" id="btnBrainPickFile">Chọn video/ảnh từ máy</button>
+            </div>
+
+            <div class="brain-input-preview" id="brainInputPreview">
+              <div class="brain-input-thumb" id="brainInputThumb"></div>
+              <div style="min-width:0;">
+                <div style="font-size:12.5px; font-weight:700; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;" id="brainInputFileTitle">--</div>
+                <div style="font-size:11.5px; color:var(--cyan-400); margin-top:2px;" id="brainInputFileMeta">Đã khóa tín hiệu • Sẵn sàng phóng vào Bộ Não 3D</div>
+              </div>
+            </div>
+
+            <div class="control-group">
+              <div class="control-label"><span>Hoặc chọn nhanh video/ảnh đã có trong Studio</span></div>
+              <select class="select" id="brainMediaSelect"></select>
+            </div>
+          </div>
+
+          <!-- MODULE 2: TRẠNG THÁI TƯ DUY & HÀNH ĐỘNG CỦA BỘ NÃO AI -->
+          <div class="glass-card brain-module" data-brain-panel="cortex" id="brainPanelCortex">
+            <div class="panel-drag-handle" data-drag-panel="cortex" title="Giữ chuột kéo di chuyển khối này sang vị trí khác">
+              <span class="drag-grip"><span class="drag-grip-dots">⋮⋮</span> 🧬 2. TRẠNG THÁI TƯ DUY & BỘ NÃO 3D</span>
+              <div class="panel-order-tools">
+                <span class="badge badge-blue" id="brainStatusBadge">Đang chờ tín hiệu</span>
+                <button type="button" class="mini-hud-btn" data-toggle-wide="cortex" title="Mở rộng toàn hàng / 1 cột">↔</button>
+              </div>
+            </div>
+
+            <div class="brain-core-visual">
+              <div class="brain-holo-stage" id="brainOrb">
+                <div class="holo-ring-outer"></div>
+                <div class="holo-ring-inner"></div>
+                <div class="brain-absorb-ripple"></div>
+                <div class="brain-holo-core">
+                  <img src="/assets/ai-brain-3d.jpg" alt="3D Holographic AI Brain" />
+                  <div class="holo-scanline"></div>
+                </div>
+              </div>
+
+              <div class="signal-pipeline">
+                <div class="signal-node" id="sigInputNode">🎥 VIDEO ĐẦU VÀO</div>
+                <div class="signal-beam" id="sigBeamIn"></div>
+                <div class="signal-node" id="sigBrainNode">🧠 BỘ NÃO 3D QUAY</div>
+                <div class="signal-beam" id="sigBeamOut"></div>
+                <div class="signal-node" id="sigOutputNode">📺 KHUNG XEM THỬ</div>
+              </div>
+
+              <div id="brainActionHeadline" style="font-size:13.5px; font-weight:700; text-align:center;">
+                Thả video vào Hộp Nạp để đẩy tín hiệu vào Bộ Não AI 3D
+              </div>
+
+              <div class="brain-phase-grid" id="brainPhaseGrid">
+                <div class="brain-phase-chip" data-phase="vision">1. Thị giác & Âm</div>
+                <div class="brain-phase-chip" data-phase="planning">2. Đo lường Ngành</div>
+                <div class="brain-phase-chip" data-phase="cutting">3. Cắt & Chuyển cảnh</div>
+                <div class="brain-phase-chip" data-phase="voiceover">4. Giọng đọc / BGM</div>
+                <div class="brain-phase-chip" data-phase="effects">5. Hiệu ứng & Màu</div>
+                <div class="brain-phase-chip" data-phase="done">6. Trả Kết Quả</div>
+              </div>
+            </div>
+
+            <!-- Recommendation & Measurement Card -->
+            <div class="brain-rec-card" id="brainRecCard" style="display:none;">
+              <div style="display:flex; flex-wrap:wrap; justify-content:space-between; align-items:center; gap:8px;">
+                <div>
+                  <span class="badge badge-purple" id="brCategoryBadge">Đo lường AI</span>
+                  <strong id="brSubjectText" style="margin-left:8px; font-size:14.5px;"></strong>
+                </div>
+                <span class="badge badge-green" id="brConfidenceBadge">94% Tin cậy</span>
+              </div>
+
+              <div style="font-size:13px; color:var(--text-secondary); line-height:1.5;">
+                <strong>📐 Khuyến nghị khung hình:</strong> <span id="brRatioReason"></span>
+              </div>
+
+              <div class="glass-panel" id="brVoiceoverAlert" style="padding:12px; display:flex; flex-direction:column; gap:8px;">
+                <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap;">
+                  <strong style="font-size:13px; color:var(--cyan-400);" id="brVoiceoverPromptText">
+                    🎙️ Khuyến nghị lời thoại AI
+                  </strong>
+                  <div style="display:flex; gap:6px;">
+                    <button type="button" class="chip-btn active" id="btnBrVoiceYes">Có, thêm lời</button>
+                    <button type="button" class="chip-btn" id="btnBrVoiceNo">Không thêm lời</button>
+                  </div>
+                </div>
+                <textarea class="textarea" rows="2" id="brVoiceoverScriptInput" placeholder="Kịch bản giọng đọc AI gợi ý..."></textarea>
+              </div>
+
+              <div style="display:flex; flex-wrap:wrap; gap:6px; font-size:11.5px;" id="brSpecsRow"></div>
+            </div>
+
+            <!-- Realtime Brain Logs -->
+            <div>
+              <div class="control-label" style="margin-bottom:6px;">
+                <span>📡 Luồng Suy Nghĩ & Tự Hành Động Realtime</span>
+              </div>
+              <div class="brain-log-box" id="brainLogBox">
+                [SYSTEM] NeuralCut AI 3D Brain Core sẵn sàng nhận video...
+              </div>
+            </div>
+          </div>
+
+          <!-- MODULE 3: THIẾT LẬP QUYỀN QUYẾT ĐỊNH CHO BỘ NÃO -->
+          <div class="glass-card brain-module" data-brain-panel="controls" id="brainPanelControls">
+            <div class="panel-drag-handle" data-drag-panel="controls" title="Giữ chuột kéo di chuyển khối này sang vị trí khác">
+              <span class="drag-grip"><span class="drag-grip-dots">⋮⋮</span> 🎛️ 3. THIẾT LẬP QUYỀN QUYẾT ĐỊNH BỘ NÃO</span>
+              <div class="panel-order-tools">
+                <span class="badge badge-purple" id="brainRatioHint">Theo khuyến nghị</span>
+                <button type="button" class="mini-hud-btn" data-toggle-wide="controls" title="Mở rộng toàn hàng / 1 cột">↔</button>
+              </div>
+            </div>
+
+            <div class="control-group">
+              <div class="control-label"><span>📐 Tỷ lệ khung hình</span></div>
+              <div class="ratio-pills" id="brainRatioGroup">
+                <button type="button" class="chip-btn active" data-brain-ratio="auto">🧠 Theo AI</button>
+                <button type="button" class="chip-btn" data-brain-ratio="9:16">9:16</button>
+                <button type="button" class="chip-btn" data-brain-ratio="16:9">16:9</button>
+                <button type="button" class="chip-btn" data-brain-ratio="1:1">1:1</button>
+              </div>
+            </div>
+
+            <div class="control-group">
+              <div class="control-label"><span>🎙️ Khi video không có lời thoại (VD: quay quần áo chỉ có nhạc)</span></div>
+              <select class="select" id="brainVoiceoverMode">
+                <option value="auto">🧠 Bộ Não tự quyết (tự thêm lời đọc AI nếu video câm)</option>
+                <option value="yes">✅ Luôn thêm lời đọc AI tiếng Việt (Voiceover)</option>
+                <option value="no">🔇 Không thêm lời — chỉ cắt ghép, hiệu ứng & nhạc nền</option>
+              </select>
+            </div>
+
+            <div class="toggle-row">
+              <span>⚡ Tự động Edit & Xuất MP4 ngay khi nạp video</span>
+              <input type="checkbox" id="brainAutoExecuteToggle" checked />
+            </div>
+
+            <div class="toggle-row">
+              <span>💻 Chế độ tối ưu tốc độ MacBook</span>
+              <input type="checkbox" id="brainFastPreset" checked />
+            </div>
+          </div>
+
+          <!-- MODULE 4: KHUNG XEM THỬ VIDEO (DÂY DẪN RIÊNG TỪ BỘ NÃO AI) -->
+          <div class="glass-card brain-module" data-brain-panel="preview" id="brainPanelPreview">
+            <div class="panel-drag-handle" data-drag-panel="preview" title="Giữ chuột kéo di chuyển khung xem thử sang vị trí khác">
+              <span class="drag-grip"><span class="drag-grip-dots">⋮⋮</span> 📺 4. KHUNG XEM THỬ VIDEO</span>
+              <div class="panel-order-tools">
+                <span class="badge badge-green" id="brainPreviewWireBadge">Chờ tín hiệu</span>
+                <button type="button" class="mini-hud-btn" data-toggle-wide="preview" title="Mở rộng toàn hàng / 1 cột">↔</button>
+              </div>
+            </div>
+
+            <div class="brain-wire-banner">
+              <span>🧠 BỘ NÃO 3D</span>
+              <div class="brain-wire-line" id="brainWireLine"></div>
+              <span>📺 ĐƯỜNG DÂY XEM THỬ VIDEO</span>
+            </div>
+
+            <div class="brain-video-box" style="min-height:240px; justify-content:center;">
+              <video id="brainPreviewPlayer" controls playsinline style="display:none;"></video>
+              <div id="brainPreviewEmpty" style="text-align:center; padding:36px 16px; color:var(--text-muted); font-size:13px;">
+                <div style="font-size:32px; margin-bottom:8px;">📺</div>
+                Đường dây dẫn truyền tín hiệu từ <strong>Bộ Não 3D</strong> đã kết nối.<br />
+                Video AI dựng xong sẽ phát thử trực tiếp tại khung này.
+              </div>
+            </div>
+
+            <div id="brainPreviewActions" style="display:none; gap:8px; flex-wrap:wrap; justify-content:space-between; align-items:center;">
+              <button type="button" class="btn btn-ghost btn-sm" id="btnBrainSendToEditor">🎛️ Tinh chỉnh trong Editor</button>
+              <div style="display:flex; gap:8px;">
+                <button type="button" class="btn btn-primary btn-sm" id="btnBrainOpenResultsTab">🎁 Qua Trả Kết Quả</button>
+                <a class="btn btn-neon btn-sm" id="btnBrainDownload" href="#" download>⬇️ Tải MP4</a>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- NOTICE BANNER DIRECTLY BELOW BRAIN WORKSPACE -->
+        <div class="brain-done-notice" id="brainDoneNoticeBar">
+          <div>
+            <div style="font-size:15px; font-weight:800; color:var(--emerald-400);">
+              ✅ VIDEO ĐÃ XONG — BỘ NÃO AI ĐÃ TRẢ THÀNH PHẨM!
+            </div>
+            <div style="font-size:13.5px; color:var(--text-secondary); margin-top:4px;" id="brainDoneNoticeSub">
+              Video <strong id="brainDoneFileLabel"></strong> đã hoàn tất. Mời bạn qua khâu <strong>🎁 Trả Kết Quả</strong> để lấy video, sao chép Caption & tải MP4 về máy!
+            </div>
+          </div>
+          <button type="button" class="btn btn-neon" id="btnNoticeGoResults">🎁 Qua Khâu Trả Kết Quả Để Lấy Video →</button>
+        </div>
+      </section>
+
+      <!-- ==================== 3. TRÌNH CHỈNH SỬA VIDEO + TIMELINE ==================== -->
+      <section class="view-section" id="view-editor">
+        <div class="page-header">
+          <div>
+            <h2 class="page-title">Trình Chỉnh Sửa Video AI & Timeline (Kiểu CapCut)</h2>
+            <p class="page-sub">Tự chọn tỷ lệ, hiệu ứng, chuyển cảnh, màu sắc, phụ đề và chỉnh chi tiết từng track trên Timeline.</p>
+          </div>
+          <div style="display:flex; gap:10px; flex-wrap:wrap; align-items:center;">
+            <input type="file" id="editorQuickFileInput" accept="video/*,image/png,image/jpeg,image/webp" hidden />
+            <button type="button" class="btn btn-ghost btn-sm" id="btnEditorQuickUpload">+ Tải tệp lên</button>
+            <select class="select" id="editorMediaSelect" style="width:auto; min-width:210px;"></select>
+            <button class="btn btn-ghost btn-sm" id="btnSaveProject">💾 Lưu dự án</button>
+            <button class="btn btn-neon" id="btnAutoEditAI">⚡ Tự Động Edit Video Bằng AI</button>
+          </div>
+        </div>
+
+        <div class="render-banner" id="renderBanner">
+          <div style="display:flex; justify-content:space-between; align-items:center; gap:12px; flex-wrap:wrap;">
+            <strong id="renderStatusText">⚙️ AI đang xử lý và render video...</strong>
+            <div style="display:flex; gap:8px; align-items:center;">
+              <span class="badge badge-blue" id="renderPercentLabel">Đang chạy</span>
+              <a class="btn btn-neon btn-sm" id="btnEditorQuickDownload" href="#" download style="display:none;">⬇️ Tải MP4 Ngay</a>
+              <button type="button" class="btn btn-ghost btn-sm" id="btnEditorViewOutputs" style="display:none;">📁 Xem trong Kho Video</button>
+            </div>
+          </div>
+          <div class="progress-track">
+            <div class="progress-fill" id="renderProgressBar"></div>
+          </div>
+          <div id="renderLogTail" style="font-size:12px; color:var(--text-muted); font-family:ui-monospace, monospace;"></div>
+        </div>
+
+        <div class="editor-workspace">
+          <!-- Left Column: Style & Ratio -->
+          <aside class="glass-card editor-panel">
+            <div class="panel-heading"><span>📐 Tỷ Lệ Khung Hình</span></div>
+            <div class="ratio-pills" id="ratioGroup">
+              <button class="chip-btn active" data-ratio="9:16">9:16</button>
+              <button class="chip-btn" data-ratio="16:9">16:9</button>
+              <button class="chip-btn" data-ratio="1:1">1:1</button>
+              <button class="chip-btn" data-ratio="keep">Gốc</button>
+            </div>
+
+            <div class="control-group">
+              <div class="control-label"><span>Khung nền khi chuyển tỷ lệ</span></div>
+              <select class="select" id="edFrameStyle">
+                <option value="blur_fit">Nền mờ nghệ thuật (Blur)</option>
+                <option value="crop_fill">Phóng to tràn khung (Fill Crop)</option>
+              </select>
+            </div>
+
+            <div class="panel-heading" style="margin-top:4px;"><span>🎨 Phong Cách Dựng AI</span></div>
+            <div class="style-list" id="stylePresetGroup">
+              <button class="style-option active" data-style="tiktok_viral">
+                <strong>🔥 TikTok / Reels Viral</strong>
+                <span>Cắt khoảng lặng nhanh, phụ đề neon cyan nổi bật</span>
+              </button>
+              <button class="style-option" data-style="cinematic_tech">
+                <strong>🌌 Cinematic Công Nghệ</strong>
+                <span>Tông xanh tím sâu, tương phản sắc nét, nhịp 1.0x</span>
+              </button>
+              <button class="style-option" data-style="podcast_news">
+                <strong>🎙️ Podcast / Tin Tức AI</strong>
+                <span>Giọng rõ nét, khung phụ đề tối dễ đọc</span>
+              </button>
+              <button class="style-option" data-style="product_review">
+                <strong>💎 Review Sản Phẩm Nhanh</strong>
+                <span>Màu tươi rực rỡ, tốc độ 1.1x năng động</span>
+              </button>
+            </div>
+
+            <div class="toggle-row">
+              <span>⚡ Chế độ tăng tốc MacBook 2017</span>
+              <input type="checkbox" id="edFastPreset" checked />
+            </div>
+          </aside>
+
+          <!-- Center Stage: Video Preview -->
+          <section class="glass-card editor-stage">
+            <div class="stage-toolbar">
+              <div style="display:flex; align-items:center; gap:8px;">
+                <span class="badge badge-blue" id="stageFileLabel">Chưa chọn nguồn</span>
+                <span class="badge badge-purple" id="stageRatioBadge">9:16</span>
+              </div>
+              <div style="font-size:12px; color:var(--text-muted);" id="stageDurationLabel">00:00 / 00:00</div>
+            </div>
+
+            <div class="preview-viewport">
+              <div class="preview-frame ratio-916" id="previewFrame">
+                <video id="editorVideoPlayer" playsinline controls style="display:none;"></video>
+                <img id="editorImagePlayer" alt="Preview" style="display:none;" />
+                <div id="previewEmptyState" style="text-align:center; padding:24px; color:#94a3b8;">
+                  <div style="font-size:34px; margin-bottom:8px;">🎬</div>
+                  <div>Chọn video/ảnh ở danh sách phía trên hoặc tải lên tại mục Tải lên</div>
+                </div>
+                <div class="preview-overlay-hook" id="previewHookOverlay" style="display:none;"></div>
+                <div class="preview-overlay-wm" id="previewWmOverlay"></div>
+                <div class="preview-overlay-sub" id="previewSubOverlay" style="display:none;"></div>
+              </div>
+            </div>
+
+            <div class="transport-bar">
+              <div style="display:flex; gap:8px;">
+                <button class="btn btn-ghost btn-sm" id="btnStagePlayPause">▶️ Phát / Tạm dừng</button>
+                <button class="btn btn-ghost btn-sm" id="btnStageJumpStart">⏮️ Về đầu</button>
+              </div>
+              <div style="display:flex; align-items:center; gap:8px; font-size:12px; color:var(--text-muted);">
+                <span>Cắt từ (s):</span>
+                <input type="number" class="input" id="edTrimStart" value="0" min="0" step="0.5" style="width:72px; padding:5px 8px;" />
+                <span>đến (s):</span>
+                <input type="number" class="input" id="edTrimEnd" value="0" min="0" step="0.5" style="width:72px; padding:5px 8px;" placeholder="hết" />
+              </div>
+            </div>
+          </section>
+
+          <!-- Right Column: Inspector (Effects/Color, Audio, Subtitles) -->
+          <aside class="glass-card editor-panel">
+            <div class="tab-mini-row" id="inspectorTabs">
+              <button class="tab-mini active" data-pane="color">🎨 Màu & FX</button>
+              <button class="tab-mini" data-pane="audio">🔊 Âm thanh</button>
+              <button class="tab-mini" data-pane="subs">💬 Phụ đề</button>
+            </div>
+
+            <!-- Pane 1: Effects & Color -->
+            <div class="inspector-pane active" data-pane="color">
+              <div class="control-group">
+                <div class="control-label"><span>Bộ lọc Hiệu ứng AI</span></div>
+                <select class="select" id="edEffectPreset">
+                  <option value="none">Tự nhiên (Không áp bộ lọc)</option>
+                  <option value="cyber_blue">Cyber Blue Tech (Xanh Tím AI)</option>
+                  <option value="cinematic">Cinematic Studio (Điện ảnh)</option>
+                  <option value="warm_viral">Warm Viral (Rực rỡ ấm áp)</option>
+                  <option value="bw_pro">Mono Contrast (Đen trắng nghệ thuật)</option>
+                </select>
+              </div>
+
+              <div class="control-group">
+                <div class="control-label"><span>Chuyển cảnh giữa các đoạn (Transition)</span></div>
+                <select class="select" id="edTransitionStyle">
+                  <option value="none">Cắt thẳng tự nhiên</option>
+                  <option value="fade">Fade Mượt (CapCut Classic)</option>
+                  <option value="wipeleft">Wipe Left (Quét ngang hiện đại)</option>
+                  <option value="slideright">Slide Right (Trượt cảnh)</option>
+                  <option value="circleopen">Circle Open (Mở vòng tròn)</option>
+                  <option value="smoothleft">Smooth Left (Chuyển cảnh êm)</option>
+                </select>
+              </div>
+
+              <div class="control-group">
+                <div class="control-label"><span>Chuyển động khung hình (Motion)</span></div>
+                <select class="select" id="edMotionStyle">
+                  <option value="none">Tĩnh (Giữ nguyên khung)</option>
+                  <option value="pulse_zoom">Zoom Nhịp Beat (TikTok Năng Động)</option>
+                  <option value="smooth_ken_burns">Zoom Mượt Điện Ảnh (Ken Burns)</option>
+                </select>
+              </div>
+
+              <div class="control-group">
+                <div class="control-label"><span>Bối cảnh viền nền (khi ghép tỷ lệ)</span></div>
+                <select class="select" id="edBackdropTheme">
+                  <option value="dark_clean">Tối Sạch Sang Trọng</option>
+                  <option value="cyber_neon">Cyber Neon Xanh Tím</option>
+                  <option value="warm_luxury">Ấm Áp Thời Trang / Sản Phẩm</option>
+                </select>
+              </div>
+
+              <div class="toggle-row">
+                <span>✨ Tự động tăng nét & tương phản AI</span>
+                <input type="checkbox" id="edColorBoost" checked />
+              </div>
+
+              <div class="toggle-row">
+                <span>🎞️ Viền tối điện ảnh (Vignette)</span>
+                <input type="checkbox" id="edVignette" />
+              </div>
+
+              <div class="control-group">
+                <div class="control-label"><span>Độ sáng (Brightness)</span><span id="valBrightness">0.00</span></div>
+                <input type="range" class="slider" id="edBrightness" min="-0.25" max="0.25" step="0.02" value="0" />
+              </div>
+
+              <div class="control-group">
+                <div class="control-label"><span>Tương phản (Contrast)</span><span id="valContrast">1.05</span></div>
+                <input type="range" class="slider" id="edContrast" min="0.8" max="1.4" step="0.02" value="1.05" />
+              </div>
+
+              <div class="control-group">
+                <div class="control-label"><span>Độ bão hòa màu (Saturation)</span><span id="valSaturation">1.10</span></div>
+                <input type="range" class="slider" id="edSaturation" min="0.5" max="1.6" step="0.05" value="1.10" />
+              </div>
+
+              <div class="control-group">
+                <div class="control-label"><span>Tốc độ phát (Speed)</span><span id="valSpeed">1.0x</span></div>
+                <input type="range" class="slider" id="edSpeed" min="0.75" max="1.5" step="0.05" value="1.0" />
+              </div>
+
+              <div class="control-group" id="imageDurationWrap" style="display:none;">
+                <div class="control-label"><span>Thời lượng ảnh thành video (giây)</span><span id="valImgDur">6s</span></div>
+                <input type="range" class="slider" id="edImageDuration" min="3" max="15" step="1" value="6" />
+              </div>
+            </div>
+
+            <!-- Pane 2: Audio -->
+            <div class="inspector-pane" data-pane="audio">
+              <div class="toggle-row">
+                <span>✂️ Tự động cắt khoảng lặng</span>
+                <input type="checkbox" id="edAutoCutSilence" checked />
+              </div>
+
+              <div class="control-group">
+                <div class="control-label"><span>Âm lượng giọng nói gốc</span><span id="valVoiceVol">1.2x</span></div>
+                <input type="range" class="slider" id="edVoiceVolume" min="0" max="2" step="0.1" value="1.2" />
+              </div>
+
+              <div class="control-group">
+                <div class="control-label"><span>Nhạc nền BGM (Có sẵn nhạc Hot Trend / Cyber / Chill)</span></div>
+                <select class="select" id="edBgmSelect">
+                  <option value="">-- Không dùng nhạc nền --</option>
+                </select>
+              </div>
+
+              <div class="control-group">
+                <div class="control-label"><span>Âm lượng nhạc nền</span><span id="valBgmVol">0.20</span></div>
+                <input type="range" class="slider" id="edBgmVolume" min="0" max="0.8" step="0.05" value="0.2" />
+              </div>
+
+              <div class="control-group">
+                <div class="control-label"><span>🎙️ Lồng tiếng AI Tiếng Việt (tùy chọn khi video không có lời)</span></div>
+                <textarea class="textarea" rows="3" id="edVoiceoverText" placeholder="Nhập lời bình muốn AI tự đọc lồng vào video (để trống nếu giữ nguyên)..."></textarea>
+              </div>
+
+              <div>
+                <input type="file" id="bgmFileInput" accept="audio/*" hidden />
+                <button class="btn btn-ghost btn-sm" id="btnUploadBgm" style="width:100%;">🎵 Tải lên file nhạc nền (MP3/WAV)</button>
+              </div>
+            </div>
+
+            <!-- Pane 3: Subtitles & Overlay -->
+            <div class="inspector-pane" data-pane="subs">
+              <div class="toggle-row">
+                <span>💬 Bật phụ đề AI tự động</span>
+                <input type="checkbox" id="edAutoSubtitles" checked />
+              </div>
+
+              <div class="control-group">
+                <div class="control-label"><span>Giao diện chữ phụ đề</span></div>
+                <select class="select" id="edSubTheme">
+                  <option value="neon_cyan">Neon Cyan (Công nghệ)</option>
+                  <option value="tiktok_gold">Vàng TikTok Nổi Bật</option>
+                  <option value="classic_white">Trắng Viền Tối Chuẩn</option>
+                  <option value="boxed_dark">Nền Tối Khung Hộp</option>
+                </select>
+              </div>
+
+              <div class="control-group">
+                <div class="control-label"><span>Vị trí phụ đề</span></div>
+                <select class="select" id="edSubPos">
+                  <option value="bottom">Phía dưới màn hình</option>
+                  <option value="center">Chính giữa</option>
+                  <option value="top">Phía trên</option>
+                </select>
+              </div>
+
+              <div class="control-group">
+                <div class="control-label"><span>Tiêu đề Hook đầu video</span></div>
+                <input type="text" class="input" id="edHookText" placeholder="VD: Bí mật công nghệ AI 2026" />
+              </div>
+
+              <div class="control-group">
+                <div class="control-label"><span>Watermark thương hiệu</span></div>
+                <input type="text" class="input" id="edWatermarkText" placeholder="VD: @NeuralCut.AI" />
+              </div>
+
+              <div class="control-group">
+                <div class="control-label"><span>Nội dung phụ đề (tùy chọn sửa tay)</span></div>
+                <textarea class="textarea" rows="3" id="edManualSubtitles" placeholder="Để trống AI sẽ tự nghe và viết phụ đề tiếng Việt, hoặc nhập từng dòng tại đây..."></textarea>
+              </div>
+            </div>
+          </aside>
+        </div>
+
+        <!-- Bottom Multi-Track Timeline -->
+        <div class="glass-card timeline-dock">
+          <div class="timeline-header">
+            <div style="display:flex; align-items:center; gap:10px;">
+              <strong style="font-size:14px;">🎞️ Multi-Track Timeline</strong>
+              <span class="badge badge-blue" id="timelineSummaryBadge">Video • Âm thanh • Phụ đề</span>
+            </div>
+            <div style="display:flex; align-items:center; gap:10px; font-size:12px; color:var(--text-muted);">
+              <span>Thu phóng Timeline:</span>
+              <input type="range" class="slider" id="timelineZoom" min="100" max="220" step="10" value="100" style="width:120px;" />
+            </div>
+          </div>
+
+          <div class="timeline-scroll" id="timelineScroll">
+            <div class="timeline-inner" id="timelineInner">
+              <div class="playhead" id="timelinePlayhead"></div>
+              <div class="timeline-ruler" id="timelineRuler">
+                <span>00:00</span><span>25%</span><span>50%</span><span>75%</span><span id="rulerEnd">00:15</span>
+              </div>
+              <div class="track-row">
+                <div class="track-name">🎥 Video Track</div>
+                <div class="track-lane" id="trackVideoLane"></div>
+              </div>
+              <div class="track-row">
+                <div class="track-name">🎵 Âm Thanh</div>
+                <div class="track-lane" id="trackAudioLane"></div>
+              </div>
+              <div class="track-row">
+                <div class="track-name">💬 Phụ Đề AI</div>
+                <div class="track-lane" id="trackSubLane"></div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- ==================== 6. KHO MẪU VIDEO ==================== -->
+      <section class="view-section" id="view-templates">
+        <div class="page-header">
+          <div>
+            <h2 class="page-title">Kho Mẫu Video AI</h2>
+            <p class="page-sub">Chọn mẫu phong cách dựng chuyên nghiệp — bấm 1 lần để nạp toàn bộ cấu hình vào Timeline Editor.</p>
+          </div>
+          <div style="display:flex; gap:8px; flex-wrap:wrap;" id="templateFilterBar">
+            <button class="chip-btn active" data-cat="all">Tất cả mẫu</button>
+            <button class="chip-btn" data-cat="short">TikTok / Reels 9:16</button>
+            <button class="chip-btn" data-cat="tech">Công nghệ & AI</button>
+            <button class="chip-btn" data-cat="business">Thương hiệu & Bán hàng</button>
+          </div>
+        </div>
+
+        <div class="templates-grid" id="templatesGrid"></div>
+      </section>
+
+      <!-- ==================== 5. TRẢ KẾT QUẢ (NHẬN VIDEO THÀNH PHẨM) ==================== -->
+      <section class="view-section" id="view-results">
+        <div class="page-header">
+          <div>
+            <h2 class="page-title">Trả Kết Quả Video AI</h2>
+            <p class="page-sub">Nơi tiếp nhận toàn bộ thành phẩm từ Bộ Não AI và Trình chỉnh sửa — xem lại, sao chép AI Caption và tải MP4 về máy.</p>
+          </div>
+          <div style="display:flex; gap:10px; flex-wrap:wrap;">
+            <button class="btn btn-ghost" data-goto="brain">← Quay lại Bộ Não AI</button>
+            <button class="btn btn-ghost" id="btnRefreshOutputs">🔄 Làm mới danh sách</button>
+            <a class="btn btn-neon" id="btnDownloadFinal" href="#" download style="display:none;">⬇️ Tải Video MP4</a>
+          </div>
+        </div>
+
+        <div class="export-grid">
+          <div class="glass-card export-player-box">
+            <div class="panel-heading">
+              <span>🎬 Trình Phát Thành Phẩm MP4</span>
+              <span class="badge badge-green" id="exportFileBadge">Chưa chọn video</span>
+            </div>
+            <div class="export-video-wrap">
+              <video id="exportVideoPlayer" controls playsinline style="display:none;"></video>
+              <div id="exportEmptyMsg" style="text-align:center; padding:32px; color:var(--text-muted);">
+                Chưa có video nào được chọn. Hãy thả video vào <strong>🧠 Bộ Não AI</strong> hoặc chọn một thành phẩm bên phải.
+              </div>
+            </div>
+            <div class="compare-grid">
+              <div class="compare-cell">
+                <span>Thời lượng thành phẩm</span>
+                <strong id="expOutDuration">--</strong>
+              </div>
+              <div class="compare-cell">
+                <span>Khoảng lặng cắt bỏ</span>
+                <strong id="expRemovedSec">--</strong>
+              </div>
+              <div class="compare-cell">
+                <span>Kích thước xuất</span>
+                <strong id="expDimensions">--</strong>
+              </div>
+            </div>
+          </div>
+
+          <div style="display:flex; flex-direction:column; gap:18px;">
+            <div class="glass-card" style="padding:20px; display:flex; flex-direction:column; gap:12px;">
+              <div class="panel-heading">
+                <span>✍️ AI Caption & Hashtag Gợi Ý</span>
+                <button class="btn btn-ghost btn-sm" id="btnCopyCaption">📋 Sao chép</button>
+              </div>
+              <textarea class="textarea" rows="4" id="exportCaptionBox" placeholder="Caption viral tự động sinh từ nội dung video..."></textarea>
+            </div>
+
+            <div class="glass-card" style="padding:20px; display:flex; flex-direction:column; gap:12px; flex:1;">
+              <div class="panel-heading">
+                <span>📦 Kho Video Thành Phẩm Đã Trả</span>
+              </div>
+              <div class="output-list" id="outputsList"></div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- ==================== 6. DỰ ÁN & KHO MEDIA ==================== -->
+      <section class="view-section" id="view-projects">
+        <div class="page-header">
+          <div>
+            <h2 class="page-title">Dự Án & Kho Media Gốc</h2>
+            <p class="page-sub">Quản lý danh sách dự án đã lưu và thư viện video/ảnh gốc (tải lên hoặc nhập mẫu sẵn).</p>
+          </div>
+          <div style="display:flex; gap:10px; flex-wrap:wrap;">
+            <button class="btn btn-ghost" id="btnRefreshDashboard">🔄 Làm mới</button>
+            <button class="btn btn-neon" data-goto="brain">🧠 Mở Bộ Não AI</button>
+          </div>
+        </div>
+
+        <div class="stats-grid">
+          <div class="glass-card stat-card">
+            <div>
+              <div class="stat-label">Tổng dự án</div>
+              <div class="stat-value" id="statProjects">0</div>
+            </div>
+            <div class="stat-icon">📁</div>
+          </div>
+          <div class="glass-card stat-card">
+            <div>
+              <div class="stat-label">Video đã trả</div>
+              <div class="stat-value" id="statOutputs">0</div>
+            </div>
+            <div class="stat-icon">🎁</div>
+          </div>
+          <div class="glass-card stat-card">
+            <div>
+              <div class="stat-label">Media gốc</div>
+              <div class="stat-value" id="statUploads">0</div>
+            </div>
+            <div class="stat-icon">☁️</div>
+          </div>
+          <div class="glass-card stat-card">
+            <div>
+              <div class="stat-label">Trạng thái Engine</div>
+              <div class="stat-value" id="statEngine" style="font-size:18px; color:var(--emerald-400);">FFmpeg + AI</div>
+            </div>
+            <div class="stat-icon">⚡</div>
+          </div>
+        </div>
+
+        <div class="subtabs-bar" id="projectsSubTabs">
+          <button type="button" class="nav-pill active" data-subtab="list">📋 Dự án của tôi</button>
+          <button type="button" class="nav-pill" data-subtab="media">☁️ Kho Media Gốc (Tải lên & Mẫu)</button>
+        </div>
+
+        <!-- Subtab A: Projects List -->
+        <div class="subtab-pane active" id="subtab-list">
+          <div class="toolbar-row">
+            <div class="search-box">
+              <input type="text" class="input" id="projectSearch" placeholder="Tìm kiếm tên dự án, phong cách, tỷ lệ khung hình..." />
+            </div>
+            <div style="display:flex; gap:8px; flex-wrap:wrap;">
+              <select class="select" id="projectStatusFilter" style="width:auto; min-width:160px;">
+                <option value="all">Tất cả trạng thái</option>
+                <option value="done">Đã hoàn thành</option>
+                <option value="draft">Đang chỉnh sửa</option>
+                <option value="sample">Dự án mẫu</option>
+              </select>
+              <button class="btn btn-primary btn-sm" id="btnNewProject">+ Tải video mới</button>
+            </div>
+          </div>
+          <div class="projects-grid" id="projectsGrid"></div>
+        </div>
+
+        <!-- Subtab B: Media Upload & Library -->
+        <div class="subtab-pane" id="subtab-media">
+          <div class="upload-layout">
+            <div class="glass-card" style="padding:22px; display:flex; flex-direction:column; gap:18px;">
+              <div class="dropzone" id="dropzone">
+                <input type="file" id="fileInput" accept="video/*,image/png,image/jpeg,image/webp" hidden />
+                <div class="drop-icon">⬆️</div>
+                <h3 style="margin:0 0 6px;">Kéo & thả Ảnh hoặc Video vào kho</h3>
+                <p style="margin:0 0 14px; font-size:13px; color:var(--text-muted);">
+                  Hỗ trợ MP4, MOV, MKV, WebM và ảnh PNG, JPG, WebP
+                </p>
+                <button class="btn btn-primary" type="button" id="btnPickFile">Chọn tệp từ máy tính</button>
+                <div id="uploadProgressText" style="margin-top:12px; font-size:13px; color:var(--blue-400); font-weight:600;"></div>
+              </div>
+
+              <div class="glass-panel" style="padding:16px;">
+                <div class="panel-heading" style="margin-bottom:10px;">
+                  <span>🎞️ Video Mẫu Có Sẵn Trên Máy</span>
+                  <span class="badge badge-purple">1-Click Import</span>
+                </div>
+                <div id="sampleList" style="display:flex; flex-direction:column; gap:8px;"></div>
+              </div>
+            </div>
+
+            <div class="glass-card" style="padding:22px; display:flex; flex-direction:column; gap:14px;">
+              <div style="display:flex; align-items:center; justify-content:space-between; gap:10px; flex-wrap:wrap;">
+                <div>
+                  <h3 style="margin:0; font-size:17px;">Thư viện Media Gốc</h3>
+                  <span style="font-size:12.5px; color:var(--text-muted);" id="selectedMediaBadge">Chưa chọn tệp nào</span>
+                </div>
+                <div style="display:flex; gap:8px;">
+                  <button class="btn btn-neon btn-sm" id="btnAnalyzeSelected">🧠 Cho Bộ Não Edit</button>
+                  <button class="btn btn-ghost btn-sm" id="btnMediaToEditor">🎬 Mở Timeline</button>
+                </div>
+              </div>
+              <div class="media-grid" id="mediaLibraryGrid"></div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- ==================== 7. HƯỚNG DẪN SỬ DỤNG ==================== -->
+      <section class="view-section" id="view-guide">
+        <div class="page-header">
+          <div>
+            <h2 class="page-title">Hướng Dẫn Sử Dụng NeuralCut AI Studio</h2>
+            <p class="page-sub">Quy trình tinh gọn với Bộ Não AI 3D, Trình chỉnh sửa CapCut và khâu Trả Kết Quả riêng biệt.</p>
+          </div>
+          <div style="display:flex; gap:10px; flex-wrap:wrap;">
+            <button class="btn btn-ghost" data-goto="templates">✨ Chọn Kho Mẫu</button>
+            <button class="btn btn-neon" data-goto="brain">🧠 Mở Bộ Não AI →</button>
+          </div>
+        </div>
+
+        <div class="guide-steps">
+          <div class="glass-card guide-step-card" data-goto="brain">
+            <div class="guide-hex">01</div>
+            <h3 style="margin:0; font-size:16px;">Bộ Não AI (Tự Edit 100%)</h3>
+            <p style="margin:0; font-size:13px; color:var(--text-muted); line-height:1.55;">
+              Kéo thả video trực tiếp vào <strong>Bộ Não AI</strong>. Video sẽ bay vào Bộ Não 3D, AI tự đo thể loại, gợi ý tỷ lệ/lời thoại, tự edit và xem thử ngay tại dây dẫn.
+            </p>
+            <span class="badge badge-blue" style="width:fit-content;">Mở Bộ Não AI →</span>
+          </div>
+
+          <div class="glass-card guide-step-card" data-goto="templates">
+            <div class="guide-hex">02</div>
+            <h3 style="margin:0; font-size:16px;">Kho Mẫu Dựng Sẵn</h3>
+            <p style="margin:0; font-size:13px; color:var(--text-muted); line-height:1.55;">
+              Chọn phong cách <em>Hot Trend 9:16</em>, <em>Cinematic 16:9</em>, <em>Review 1:1</em> để nạp nhanh sang Trình chỉnh sửa hoặc giao cho Bộ Não AI dựng.
+            </p>
+            <span class="badge badge-purple" style="width:fit-content;">Mở Kho mẫu →</span>
+          </div>
+
+          <div class="glass-card guide-step-card" data-goto="editor">
+            <div class="guide-hex">03</div>
+            <h3 style="margin:0; font-size:16px;">Trình Chỉnh Sửa CapCut</h3>
+            <p style="margin:0; font-size:13px; color:var(--text-muted); line-height:1.55;">
+              Chỉnh tay chi tiết Timeline 3 track, chuyển cảnh <code>xfade</code>, zoom nhịp beat, màu sắc, lồng tiếng AI và phụ đề từng câu.
+            </p>
+            <span class="badge badge-blue" style="width:fit-content;">Mở Trình chỉnh sửa →</span>
+          </div>
+
+          <div class="glass-card guide-step-card" data-goto="results">
+            <div class="guide-hex">04</div>
+            <h3 style="margin:0; font-size:16px;">Trả Kết Quả & Tải MP4</h3>
+            <p style="margin:0; font-size:13px; color:var(--text-muted); line-height:1.55;">
+              Sau khi Bộ Não AI báo <em>"Video đã xong"</em>, qua tab <strong>🎁 Trả kết quả</strong> để xem thành phẩm, copy Caption và tải MP4 về máy.
+            </p>
+            <span class="badge badge-green" style="width:fit-content;">Mở Trả kết quả →</span>
+          </div>
+        </div>
+
+        <div class="guide-grid">
+          <div class="glass-card guide-block">
+            <div class="panel-heading"><span>🧠 Phân Biệt Bộ Não AI vs Trình Chỉnh Sửa</span></div>
+            <div class="guide-item">
+              <strong>🤖 Khi nào dùng "🧠 Bộ Não AI"?</strong>
+              <p>Khi bạn muốn nhanh gọn: up video quay quần áo/giáo dục/giải trí lên và để AI tự đo lường, tự quyết tỷ lệ, tự lồng tiếng (nếu không có lời), tự cắt ghép và xuất MP4 luôn.</p>
+            </div>
+            <div class="guide-item">
+              <strong>🎛️ Khi nào dùng "🎬 Trình chỉnh sửa"?</strong>
+              <p>Khi bạn muốn tự tay can thiệp như CapCut: chọn chuyển cảnh (<em>Fade, Wipe, Slide</em>), độ sáng/tương phản, vị trí phụ đề, tự gõ kịch bản hoặc cắt ghép theo Timeline.</p>
+            </div>
+            <div class="guide-item">
+              <strong>🎙️ Lồng tiếng tự động khi video không có lời</strong>
+              <p>Với video chỉ có nhạc hoặc im lặng, Bộ Não AI sẽ cảnh báo và gợi ý kịch bản tiếng Việt phù hợp để tự đọc lồng tiếng bằng giọng nữ Việt tự nhiên (có thể bật/tắt tùy ý).</p>
+            </div>
+          </div>
+
+          <div class="glass-card guide-block">
+            <div class="panel-heading"><span>🔑 Tài Khoản, Gemini Key & Phím Nhanh</span></div>
+            <div class="guide-item">
+              <strong>🔐 Tài Khoản Truy Cập Workspace</strong>
+              <p>Mỗi lần mở link web, cổng bảo mật sẽ hiện ra: đăng nhập bằng <strong>admin / 123456</strong> hoặc tạo tài khoản mới ngay trên màn hình chào.</p>
+            </div>
+            <div class="guide-item">
+              <strong>🟢 Trạng Thái Gemini API Key</strong>
+              <p>Nhìn góc phải thanh trên cùng: chấm xanh <strong>Gemini Ready</strong> nghĩa là AI Vision & Phụ đề đã sẵn sàng hoạt động.</p>
+            </div>
+            <div class="guide-item">
+              <strong>⚡ Tối ưu render MacBook</strong>
+              <p>Bật tùy chọn tối ưu MacBook trong Bộ Não AI hoặc Trình chỉnh sửa để xuất MP4 chuẩn nét nhanh hơn và nhẹ máy.</p>
+            </div>
+          </div>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <!-- AUTH MODAL -->
+  <div class="modal-backdrop" id="authModal" aria-hidden="true">
+    <div class="glass-card modal-card">
+      <button class="modal-close" id="btnCloseAuth">✕</button>
+      <div class="hero-eyebrow" style="margin-bottom:10px;">🔐 TRUY CẬP WORKSPACE</div>
+      <h2 style="margin:0 0 6px; font-size:21px;">Đăng nhập NeuralCut AI Studio</h2>
+      <p style="margin:0; font-size:13px; color:var(--text-muted);">
+        Tài khoản mặc định: <strong>admin</strong> / <strong>123456</strong>
+      </p>
+
+      <div class="auth-tabs">
+        <button class="chip-btn active" id="tabLoginBtn">Đăng nhập</button>
+        <button class="chip-btn" id="tabRegisterBtn">Đăng ký mới</button>
+      </div>
+
+      <form class="form-stack" id="authForm">
+        <div id="registerNameWrap" style="display:none;">
+          <label class="control-label" style="margin-bottom:4px;">Tên hiển thị</label>
+          <input type="text" class="input" id="authDisplayName" placeholder="VD: Minh Studio" />
+        </div>
+        <div>
+          <label class="control-label" style="margin-bottom:4px;">Tên đăng nhập</label>
+          <input type="text" class="input" id="authUsername" value="admin" required />
+        </div>
+        <div>
+          <label class="control-label" style="margin-bottom:4px;">Mật khẩu</label>
+          <input type="password" class="input" id="authPassword" value="123456" required />
+        </div>
+        <div id="authErrorMsg" style="color:var(--rose-400); font-size:12.5px; min-height:18px;"></div>
+        <button type="submit" class="btn btn-neon" id="btnAuthSubmit">Đăng nhập Studio</button>
+      </form>
+    </div>
+  </div>
+
+  <!-- GEMINI KEY MODAL -->
+  <div class="modal-backdrop" id="keyModal" aria-hidden="true">
+    <div class="glass-card modal-card">
+      <button class="modal-close" id="btnCloseKey">✕</button>
+      <h2 style="margin:0 0 8px; font-size:19px;">🔑 Cấu Hình Gemini API Key</h2>
+      <p style="margin:0 0 14px; font-size:13px; color:var(--text-muted);" id="keySourceInfo">
+        Kiểm tra nguồn API key hiện tại...
+      </p>
+      <form class="form-stack" id="keyForm">
+        <input type="password" class="input" id="geminiApiKeyInput" placeholder="Dán GEMINI_API_KEY mới (AIza...)" required />
+        <button type="submit" class="btn btn-primary">Lưu & Kích hoạt Gemini AI</button>
+      </form>
+    </div>
+  </div>
+
+  <div class="toast-stack" id="toastStack"></div>
+
+  <script src="/app.js"></script>
+</body>
+</html>

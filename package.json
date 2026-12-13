@@ -1,0 +1,17 @@
+{
+  "name": "auto-video-editor",
+  "version": "1.0.0",
+  "description": "Local Auto Video Editor Web App for macOS powered by FFmpeg and Gemini AI",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js"
+  },
+  "engines": {
+    "node": ">=18.0.0"
+  },
+  "dependencies": {
+    "@google/genai": "^3.2.0",
+    "ffmpeg-static": "^5.2.0",
+    "ffprobe-static": "^3.1.0"
+  }
+}
