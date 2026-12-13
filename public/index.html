@@ -331,6 +331,26 @@
                 <strong>📐 Khuyến nghị khung hình:</strong> <span id="brRatioReason"></span>
               </div>
 
+              <div class="brain-capcut-grid" id="brCapcutGrid">
+                <div class="capcut-pill-card">
+                  <span>🔀 1. Transition</span>
+                  <strong id="brValTransition">—</strong>
+                </div>
+                <div class="capcut-pill-card">
+                  <span>⚡ 2. Video Effect</span>
+                  <strong id="brValVideoFx">—</strong>
+                </div>
+                <div class="capcut-pill-card">
+                  <span>🎨 3. Color Grading</span>
+                  <strong id="brValColor">—</strong>
+                </div>
+                <div class="capcut-pill-card">
+                  <span>✨ 4. Motion Graphics</span>
+                  <strong id="brValMotionGfx">—</strong>
+                </div>
+              </div>
+              <div id="brEffectReasoning" style="font-size:12px; color:var(--cyan-400); line-height:1.45;"></div>
+
               <div class="glass-panel" id="brVoiceoverAlert" style="padding:12px; display:flex; flex-direction:column; gap:8px;">
                 <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap;">
                   <strong style="font-size:13px; color:var(--cyan-400);" id="brVoiceoverPromptText">
@@ -542,6 +562,7 @@
                   <div>Chọn video/ảnh ở danh sách phía trên hoặc tải lên tại mục Tải lên</div>
                 </div>
                 <div class="preview-overlay-hook" id="previewHookOverlay" style="display:none;"></div>
+                <div class="preview-overlay-sticker" id="previewStickerOverlay" style="display:none;"></div>
                 <div class="preview-overlay-wm" id="previewWmOverlay"></div>
                 <div class="preview-overlay-sub" id="previewSubOverlay" style="display:none;"></div>
               </div>
@@ -561,36 +582,87 @@
             </div>
           </section>
 
-          <!-- Right Column: Inspector (Effects/Color, Audio, Subtitles) -->
+          <!-- Right Column: CapCut 4-Group Inspector -->
           <aside class="glass-card editor-panel">
             <div class="tab-mini-row" id="inspectorTabs">
-              <button class="tab-mini active" data-pane="color">🎨 Màu & FX</button>
+              <button class="tab-mini active" data-pane="fx">🔀 Cảnh & FX</button>
+              <button class="tab-mini" data-pane="color">🎨 Màu (8)</button>
+              <button class="tab-mini" data-pane="subs">✨ Đồ họa</button>
               <button class="tab-mini" data-pane="audio">🔊 Âm thanh</button>
-              <button class="tab-mini" data-pane="subs">💬 Phụ đề</button>
             </div>
 
-            <!-- Pane 1: Effects & Color -->
-            <div class="inspector-pane active" data-pane="color">
+            <!-- Pane 1: Group A (Transitions) & Group B (Video Effects) -->
+            <div class="inspector-pane active" data-pane="fx">
+              <div class="capcut-sec-label">A. TRANSITION — CHUYỂN CẢNH (tối đa 1–2 kiểu)</div>
               <div class="control-group">
-                <div class="control-label"><span>Bộ lọc Hiệu ứng AI</span></div>
-                <select class="select" id="edEffectPreset">
-                  <option value="none">Tự nhiên (Không áp bộ lọc)</option>
-                  <option value="cyber_blue">Cyber Blue Tech (Xanh Tím AI)</option>
-                  <option value="cinematic">Cinematic Studio (Điện ảnh)</option>
-                  <option value="warm_viral">Warm Viral (Rực rỡ ấm áp)</option>
-                  <option value="bw_pro">Mono Contrast (Đen trắng nghệ thuật)</option>
+                <div class="control-label"><span>Chuyển cảnh chính</span></div>
+                <select class="select" id="edTransitionStyle">
+                  <option value="none">Cắt thẳng tự nhiên</option>
+                  <optgroup label="Nhóm Cổ Điển & Cảm Xúc">
+                    <option value="fade">Fade / Dissolve (Mờ dần cảm xúc)</option>
+                    <option value="black_fade">Black Fade (Tối dần điện ảnh)</option>
+                    <option value="light_leak">Light Leak / Film Burn (Ánh sáng tràn)</option>
+                    <option value="white_flash">White Flash (Chớp sáng)</option>
+                    <option value="match_cut">Match Cut (Cắt khớp nhanh)</option>
+                  </optgroup>
+                  <optgroup label="Nhóm Năng Động & TikTok">
+                    <option value="zoom">Zoom (Phóng to chuyển cảnh)</option>
+                    <option value="motion_blur">Motion Blur (Nhòe chuyển động)</option>
+                    <option value="whip_pan">Whip Pan (Lia camera nhanh)</option>
+                    <option value="glitch">Glitch (Nhiễu kỹ thuật số)</option>
+                    <option value="spin">Spin (Xoay tâm cảnh)</option>
+                    <option value="3d_flip">3D Flip (Lật mở 3D)</option>
+                  </optgroup>
+                  <optgroup label="Nhóm Slide, Mask & Camera">
+                    <option value="wipe_slide">Wipe / Slide (Trượt quét ngang)</option>
+                    <option value="slideright">Slide Right (Trượt phải)</option>
+                    <option value="smoothleft">Smooth Left (Trượt êm)</option>
+                    <option value="mask_transition">Mask Transition (Mặt nạ chéo)</option>
+                    <option value="circle_reveal">Circle Reveal (Mở vòng tròn)</option>
+                    <option value="pull_in">Pull In (Thu hẹp dọc)</option>
+                    <option value="pull_out">Pull Out (Thu hẹp ngang)</option>
+                    <option value="blur">Blur (Làm mờ chuyển cảnh)</option>
+                  </optgroup>
                 </select>
               </div>
 
               <div class="control-group">
-                <div class="control-label"><span>Chuyển cảnh giữa các đoạn (Transition)</span></div>
-                <select class="select" id="edTransitionStyle">
-                  <option value="none">Cắt thẳng tự nhiên</option>
-                  <option value="fade">Fade Mượt (CapCut Classic)</option>
-                  <option value="wipeleft">Wipe Left (Quét ngang hiện đại)</option>
-                  <option value="slideright">Slide Right (Trượt cảnh)</option>
-                  <option value="circleopen">Circle Open (Mở vòng tròn)</option>
-                  <option value="smoothleft">Smooth Left (Chuyển cảnh êm)</option>
+                <div class="control-label"><span>Chuyển cảnh phụ xen kẽ (tùy chọn)</span></div>
+                <select class="select" id="edSecondaryTransition">
+                  <option value="none">Không dùng (Giữ 1 kiểu đồng bộ)</option>
+                  <option value="match_cut">Match Cut</option>
+                  <option value="white_flash">White Flash</option>
+                  <option value="zoom">Zoom</option>
+                  <option value="fade">Fade / Dissolve</option>
+                  <option value="glitch">Glitch</option>
+                  <option value="whip_pan">Whip Pan</option>
+                </select>
+              </div>
+
+              <div class="capcut-sec-label" style="margin-top:6px;">B. VIDEO EFFECTS — HIỆU ỨNG TRONG CẢNH</div>
+              <div class="control-group">
+                <div class="control-label"><span>Hiệu ứng hình ảnh (Scene FX)</span></div>
+                <select class="select" id="edVideoEffect">
+                  <option value="none">Gốc Tự Nhiên</option>
+                  <optgroup label="Nhịp Độ & Chuyển Động">
+                    <option value="slow_motion">Slow Motion (Làm chậm mượt 0.72x)</option>
+                    <option value="speed_ramp">Speed Ramp (Nhanh → Chậm → Nhanh)</option>
+                    <option value="camera_shake">Camera Shake (Rung camera chủ đích)</option>
+                  </optgroup>
+                  <optgroup label="Ánh Sáng & Điện Ảnh">
+                    <option value="lens_flare">Lens Flare (Ánh sáng ống kính)</option>
+                    <option value="glow_bloom">Glow / Bloom (Tỏa sáng highlight)</option>
+                    <option value="light_rays">Light Rays (Tia sáng chiều sâu)</option>
+                    <option value="film_grain">Film Grain (Hạt phim điện ảnh)</option>
+                    <option value="vignette">Vignette (Tối góc tập trung)</option>
+                  </optgroup>
+                  <optgroup label="Kỹ Thuật Số & Độ Nét">
+                    <option value="rgb_split">RGB Split (Tách màu kỹ thuật số)</option>
+                    <option value="vhs">VHS / Distortion / Noise</option>
+                    <option value="sharpen">Sharpen (Tăng nét quảng cáo)</option>
+                    <option value="blur">Blur (Làm mờ nghệ thuật)</option>
+                    <option value="particle_depth">Particle & 3D Depth (Chiều sâu nổi khối)</option>
+                  </optgroup>
                 </select>
               </div>
 
@@ -609,6 +681,47 @@
                   <option value="dark_clean">Tối Sạch Sang Trọng</option>
                   <option value="cyber_neon">Cyber Neon Xanh Tím</option>
                   <option value="warm_luxury">Ấm Áp Thời Trang / Sản Phẩm</option>
+                </select>
+              </div>
+
+              <div class="control-group">
+                <div class="control-label"><span>Tốc độ phát (Speed)</span><span id="valSpeed">1.0x</span></div>
+                <input type="range" class="slider" id="edSpeed" min="0.7" max="1.5" step="0.05" value="1.0" />
+              </div>
+
+              <div class="control-group" id="imageDurationWrap" style="display:none;">
+                <div class="control-label"><span>Thời lượng ảnh thành video (giây)</span><span id="valImgDur">6s</span></div>
+                <input type="range" class="slider" id="edImageDuration" min="3" max="15" step="1" value="6" />
+              </div>
+            </div>
+
+            <!-- Pane 2: Group C (Filters / Color Grading — 8 Styles) -->
+            <div class="inspector-pane" data-pane="color">
+              <div class="capcut-sec-label">C. FILTERS / COLOR GRADING — 8 PHONG CÁCH MÀU</div>
+              <div class="color-grade-grid" id="colorGradeGrid">
+                <button type="button" class="color-grade-chip" data-color="cinematic"><span class="cg-swatch cg-cinematic"></span>Cinematic</button>
+                <button type="button" class="color-grade-chip" data-color="warm"><span class="cg-swatch cg-warm"></span>Warm</button>
+                <button type="button" class="color-grade-chip" data-color="cool"><span class="cg-swatch cg-cool"></span>Cool</button>
+                <button type="button" class="color-grade-chip" data-color="vintage"><span class="cg-swatch cg-vintage"></span>Vintage</button>
+                <button type="button" class="color-grade-chip" data-color="film"><span class="cg-swatch cg-film"></span>Film</button>
+                <button type="button" class="color-grade-chip" data-color="documentary"><span class="cg-swatch cg-doc"></span>Documentary</button>
+                <button type="button" class="color-grade-chip" data-color="luxury"><span class="cg-swatch cg-luxury"></span>Luxury</button>
+                <button type="button" class="color-grade-chip" data-color="commercial"><span class="cg-swatch cg-comm"></span>Commercial</button>
+              </div>
+
+              <div class="control-group">
+                <div class="control-label"><span>Chọn Bộ lọc Màu (Color Look)</span></div>
+                <select class="select" id="edEffectPreset">
+                  <option value="none">Gốc Tự Nhiên</option>
+                  <option value="cinematic">1. Cinematic — Điện ảnh (Teal & Orange)</option>
+                  <option value="warm">2. Warm — Ấm áp (Nắng vàng / Thời trang)</option>
+                  <option value="cool">3. Cool — Lạnh (Công nghệ / AI Cyber)</option>
+                  <option value="vintage">4. Vintage — Hoài cổ (Retro ấm mờ)</option>
+                  <option value="film">5. Film — Màu phim (Kodak điện ảnh)</option>
+                  <option value="documentary">6. Documentary — Tự nhiên, chân thực</option>
+                  <option value="luxury">7. Luxury — Sang trọng (Đen sâu ánh vàng)</option>
+                  <option value="commercial">8. Commercial — Quảng cáo sản phẩm sáng nét</option>
+                  <option value="bw_pro">Mono Contrast (Đen trắng nghệ thuật)</option>
                 </select>
               </div>
 
@@ -636,55 +749,33 @@
                 <div class="control-label"><span>Độ bão hòa màu (Saturation)</span><span id="valSaturation">1.10</span></div>
                 <input type="range" class="slider" id="edSaturation" min="0.5" max="1.6" step="0.05" value="1.10" />
               </div>
-
-              <div class="control-group">
-                <div class="control-label"><span>Tốc độ phát (Speed)</span><span id="valSpeed">1.0x</span></div>
-                <input type="range" class="slider" id="edSpeed" min="0.75" max="1.5" step="0.05" value="1.0" />
-              </div>
-
-              <div class="control-group" id="imageDurationWrap" style="display:none;">
-                <div class="control-label"><span>Thời lượng ảnh thành video (giây)</span><span id="valImgDur">6s</span></div>
-                <input type="range" class="slider" id="edImageDuration" min="3" max="15" step="1" value="6" />
-              </div>
             </div>
 
-            <!-- Pane 2: Audio -->
-            <div class="inspector-pane" data-pane="audio">
-              <div class="toggle-row">
-                <span>✂️ Tự động cắt khoảng lặng</span>
-                <input type="checkbox" id="edAutoCutSilence" checked />
-              </div>
-
+            <!-- Pane 3: Group D (Motion Graphics & Subtitles) -->
+            <div class="inspector-pane" data-pane="subs">
+              <div class="capcut-sec-label">D. MOTION GRAPHICS — CHỮ ĐỘNG & STICKER</div>
               <div class="control-group">
-                <div class="control-label"><span>Âm lượng giọng nói gốc</span><span id="valVoiceVol">1.2x</span></div>
-                <input type="range" class="slider" id="edVoiceVolume" min="0" max="2" step="0.1" value="1.2" />
-              </div>
-
-              <div class="control-group">
-                <div class="control-label"><span>Nhạc nền BGM (Có sẵn nhạc Hot Trend / Cyber / Chill)</span></div>
-                <select class="select" id="edBgmSelect">
-                  <option value="">-- Không dùng nhạc nền --</option>
+                <div class="control-label"><span>Hiệu ứng Chữ Động (Title Animation)</span></div>
+                <select class="select" id="edTitleAnim">
+                  <option value="pop_bounce">Pop & Bounce (Nảy bật chuẩn TikTok)</option>
+                  <option value="slide_up">Slide Up (Trượt lên hiện đại)</option>
+                  <option value="fade_smooth">Fade Smooth (Mờ hiện điện ảnh)</option>
+                  <option value="none">Hiện tĩnh sắc nét</option>
                 </select>
               </div>
 
               <div class="control-group">
-                <div class="control-label"><span>Âm lượng nhạc nền</span><span id="valBgmVol">0.20</span></div>
-                <input type="range" class="slider" id="edBgmVolume" min="0" max="0.8" step="0.05" value="0.2" />
+                <div class="control-label"><span>Sticker / Nhãn Đồ Họa Góc Khung Hình</span></div>
+                <select class="select" id="edStickerBadge">
+                  <option value="none">-- Không gắn sticker --</option>
+                  <option value="hot_trend">🔥 HOT TREND</option>
+                  <option value="best_seller">💎 BEST SELLER</option>
+                  <option value="new_drop">⚡ NEW 2026 AI</option>
+                  <option value="sale_deal">🏷️ SAN DEAL HOT</option>
+                  <option value="rec_dot">🔴 [REC] LIVE</option>
+                </select>
               </div>
 
-              <div class="control-group">
-                <div class="control-label"><span>🎙️ Lồng tiếng AI Tiếng Việt (tùy chọn khi video không có lời)</span></div>
-                <textarea class="textarea" rows="3" id="edVoiceoverText" placeholder="Nhập lời bình muốn AI tự đọc lồng vào video (để trống nếu giữ nguyên)..."></textarea>
-              </div>
-
-              <div>
-                <input type="file" id="bgmFileInput" accept="audio/*" hidden />
-                <button class="btn btn-ghost btn-sm" id="btnUploadBgm" style="width:100%;">🎵 Tải lên file nhạc nền (MP3/WAV)</button>
-              </div>
-            </div>
-
-            <!-- Pane 3: Subtitles & Overlay -->
-            <div class="inspector-pane" data-pane="subs">
               <div class="toggle-row">
                 <span>💬 Bật phụ đề AI tự động</span>
                 <input type="checkbox" id="edAutoSubtitles" checked />
@@ -722,6 +813,41 @@
               <div class="control-group">
                 <div class="control-label"><span>Nội dung phụ đề (tùy chọn sửa tay)</span></div>
                 <textarea class="textarea" rows="3" id="edManualSubtitles" placeholder="Để trống AI sẽ tự nghe và viết phụ đề tiếng Việt, hoặc nhập từng dòng tại đây..."></textarea>
+              </div>
+            </div>
+
+            <!-- Pane 4: Audio -->
+            <div class="inspector-pane" data-pane="audio">
+              <div class="toggle-row">
+                <span>✂️ Tự động cắt khoảng lặng</span>
+                <input type="checkbox" id="edAutoCutSilence" checked />
+              </div>
+
+              <div class="control-group">
+                <div class="control-label"><span>Âm lượng giọng nói gốc</span><span id="valVoiceVol">1.2x</span></div>
+                <input type="range" class="slider" id="edVoiceVolume" min="0" max="2" step="0.1" value="1.2" />
+              </div>
+
+              <div class="control-group">
+                <div class="control-label"><span>Nhạc nền BGM (Có sẵn nhạc Hot Trend / Cyber / Chill)</span></div>
+                <select class="select" id="edBgmSelect">
+                  <option value="">-- Không dùng nhạc nền --</option>
+                </select>
+              </div>
+
+              <div class="control-group">
+                <div class="control-label"><span>Âm lượng nhạc nền</span><span id="valBgmVol">0.20</span></div>
+                <input type="range" class="slider" id="edBgmVolume" min="0" max="0.8" step="0.05" value="0.2" />
+              </div>
+
+              <div class="control-group">
+                <div class="control-label"><span>🎙️ Lồng tiếng AI Tiếng Việt (tùy chọn khi video không có lời)</span></div>
+                <textarea class="textarea" rows="3" id="edVoiceoverText" placeholder="Nhập lời bình muốn AI tự đọc lồng vào video (để trống nếu giữ nguyên)..."></textarea>
+              </div>
+
+              <div>
+                <input type="file" id="bgmFileInput" accept="audio/*" hidden />
+                <button class="btn btn-ghost btn-sm" id="btnUploadBgm" style="width:100%;">🎵 Tải lên file nhạc nền (MP3/WAV)</button>
               </div>
             </div>
           </aside>

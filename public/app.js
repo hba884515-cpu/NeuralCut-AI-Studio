@@ -6,12 +6,18 @@
       label: 'TikTok / Reels Viral',
       ratio: '9:16',
       frameStyle: 'blur_fit',
-      effectPreset: 'cyber_blue',
+      effectPreset: 'commercial',
+      transitionStyle: 'zoom',
+      secondaryTransition: 'match_cut',
+      videoEffect: 'sharpen',
+      motionStyle: 'pulse_zoom',
+      titleAnim: 'pop_bounce',
+      stickerBadge: 'hot_trend',
       subTheme: 'neon_cyan',
       speed: 1.05,
       brightness: 0.02,
-      contrast: 1.12,
-      saturation: 1.2,
+      contrast: 1.10,
+      saturation: 1.18,
       autoCutSilence: true,
       colorBoost: true
     },
@@ -20,10 +26,16 @@
       ratio: '16:9',
       frameStyle: 'crop_fill',
       effectPreset: 'cinematic',
+      transitionStyle: 'fade',
+      secondaryTransition: 'none',
+      videoEffect: 'film_grain',
+      motionStyle: 'smooth_ken_burns',
+      titleAnim: 'fade_smooth',
+      stickerBadge: 'new_drop',
       subTheme: 'classic_white',
       speed: 1.0,
       brightness: -0.02,
-      contrast: 1.16,
+      contrast: 1.14,
       saturation: 1.05,
       autoCutSilence: true,
       colorBoost: true
@@ -32,12 +44,18 @@
       label: 'Podcast / Tin Tức AI',
       ratio: '16:9',
       frameStyle: 'blur_fit',
-      effectPreset: 'none',
+      effectPreset: 'documentary',
+      transitionStyle: 'wipe_slide',
+      secondaryTransition: 'none',
+      videoEffect: 'none',
+      motionStyle: 'none',
+      titleAnim: 'slide_up',
+      stickerBadge: 'rec_dot',
       subTheme: 'boxed_dark',
       speed: 1.0,
       brightness: 0,
       contrast: 1.06,
-      saturation: 1.05,
+      saturation: 1.02,
       autoCutSilence: true,
       colorBoost: true
     },
@@ -45,12 +63,18 @@
       label: 'Review Sản Phẩm Nhanh',
       ratio: '1:1',
       frameStyle: 'crop_fill',
-      effectPreset: 'warm_viral',
+      effectPreset: 'warm',
+      transitionStyle: 'whip_pan',
+      secondaryTransition: 'white_flash',
+      videoEffect: 'glow_bloom',
+      motionStyle: 'pulse_zoom',
+      titleAnim: 'pop_bounce',
+      stickerBadge: 'best_seller',
       subTheme: 'tiktok_gold',
       speed: 1.1,
-      brightness: 0.04,
-      contrast: 1.1,
-      saturation: 1.25,
+      brightness: 0.03,
+      contrast: 1.08,
+      saturation: 1.20,
       autoCutSilence: true,
       colorBoost: true
     }
@@ -61,97 +85,127 @@
       id: 'tpl_neural_short',
       category: 'short',
       title: 'Neon Neural Reels 9:16',
-      desc: 'Tối ưu TikTok & Reels: tông xanh tím công nghệ, phụ đề Neon Cyan, cắt khoảng lặng siêu tốc.',
+      desc: 'Tối ưu TikTok & Reels: màu Cool Tech, chuyển cảnh Glitch + Zoom, tách màu RGB Split nổi bật.',
       gradient: 'linear-gradient(135deg, #1d4ed8 0%, #7c3aed 60%, #00e5ff 100%)',
       ratio: '9:16',
       stylePreset: 'tiktok_viral',
-      effectPreset: 'cyber_blue',
+      effectPreset: 'cool',
+      transitionStyle: 'glitch',
+      secondaryTransition: 'zoom',
+      videoEffect: 'rgb_split',
+      titleAnim: 'pop_bounce',
+      stickerBadge: 'new_drop',
       subTheme: 'neon_cyan',
-      hookText: '🔥 Bí mật AI dựng video trong 15 giây',
+      hookText: 'Bí mật AI dựng video trong 15 giây',
       watermarkText: '@NeuralCut.AI',
       speed: 1.05,
-      contrast: 1.12,
-      saturation: 1.2
+      contrast: 1.10,
+      saturation: 1.16
     },
     {
       id: 'tpl_ai_cinema',
       category: 'tech',
-      title: 'AI Deep-Tech Showcase 16:9',
-      desc: 'Phong cách giới thiệu sản phẩm SaaS cao cấp, màu điện ảnh sắc nét, phụ đề sạch chuẩn YouTube.',
-      gradient: 'linear-gradient(135deg, #0f172a 0%, #2563eb 55%, #8b5cf6 100%)',
+      title: 'Film & Cinematic Showcase 16:9',
+      desc: 'Phong cách điện ảnh Film / Cinematic, chuyển cảnh Fade Dissolve + Light Leak cùng hạt Film Grain.',
+      gradient: 'linear-gradient(135deg, #0f172a 0%, #0f766e 55%, #f97316 100%)',
       ratio: '16:9',
       stylePreset: 'cinematic_tech',
       effectPreset: 'cinematic',
+      transitionStyle: 'fade',
+      secondaryTransition: 'light_leak',
+      videoEffect: 'film_grain',
+      titleAnim: 'fade_smooth',
+      stickerBadge: 'none',
       subTheme: 'classic_white',
-      hookText: '⚡ Thế hệ Video Studio AI tiếp theo',
+      hookText: 'Thế hệ Video Studio AI tiếp theo',
       watermarkText: 'NEURALCUT LABS',
       speed: 1.0,
-      contrast: 1.16,
+      contrast: 1.14,
       saturation: 1.05
     },
     {
       id: 'tpl_ecom_square',
       category: 'business',
-      title: 'Review Sản Phẩm Viral 1:1',
-      desc: 'Khung hình vuông Facebook/Instagram Ads, màu ấm rực rỡ, chữ vàng TikTok thu hút chuyển đổi.',
+      title: 'Commercial Sản Phẩm Viral 1:1',
+      desc: 'Quảng cáo sản phẩm chuẩn Commercial, chuyển cảnh Zoom + Match Cut, Speed Ramp năng động & Săn Deal.',
       gradient: 'linear-gradient(135deg, #2563eb 0%, #a855f7 65%, #ec4899 100%)',
       ratio: '1:1',
       stylePreset: 'product_review',
-      effectPreset: 'warm_viral',
+      effectPreset: 'commercial',
+      transitionStyle: 'zoom',
+      secondaryTransition: 'match_cut',
+      videoEffect: 'speed_ramp',
+      titleAnim: 'pop_bounce',
+      stickerBadge: 'sale_deal',
       subTheme: 'tiktok_gold',
-      hookText: '💎 Top tính năng đáng nâng cấp nhất',
+      hookText: 'Top tính năng đáng nâng cấp nhất',
       watermarkText: '@BrandStudio',
-      speed: 1.1,
-      contrast: 1.1,
-      saturation: 1.25
+      speed: 1.08,
+      contrast: 1.10,
+      saturation: 1.22
     },
     {
       id: 'tpl_trading_brief',
       category: 'short',
       title: 'Bản Tin Tài Chính & Crypto 9:16',
-      desc: 'Nhịp cắt gọn, giữ giọng rõ nét, hook tiêu đề nổi bật trên cùng phù hợp phân tích thị trường.',
+      desc: 'Nhịp cắt gọn Motion Blur + Whip Pan, màu Documentary chân thực và sắc nét Sharpen.',
       gradient: 'linear-gradient(135deg, #0284c7 0%, #4338ca 60%, #7c3aed 100%)',
       ratio: '9:16',
       stylePreset: 'tiktok_viral',
-      effectPreset: 'cyber_blue',
+      effectPreset: 'documentary',
+      transitionStyle: 'motion_blur',
+      secondaryTransition: 'whip_pan',
+      videoEffect: 'sharpen',
+      titleAnim: 'slide_up',
+      stickerBadge: 'rec_dot',
       subTheme: 'tiktok_gold',
-      hookText: '📈 Nhịp sóng & Vùng giá cần chú ý hôm nay',
+      hookText: 'Nhịp sóng & Vùng giá cần chú ý hôm nay',
       watermarkText: '@AlphaSignal',
       speed: 1.05,
-      contrast: 1.1,
-      saturation: 1.15
+      contrast: 1.08,
+      saturation: 1.06
     },
     {
       id: 'tpl_podcast_pro',
       category: 'tech',
-      title: 'Podcast & Talkshow Chuyên Sâu',
-      desc: 'Giữ nguyên nhịp nói tự nhiên, viền khung thanh lịch và phụ đề trắng sắc nét dễ đọc.',
-      gradient: 'linear-gradient(135deg, #1e293b 0%, #3b82f6 65%, #6366f1 100%)',
+      title: 'Vintage Nostalgic Storytelling',
+      desc: 'Màu Vintage hoài cổ, chuyển cảnh Light Leak + Slow Motion nhẹ nhàng dành cho vlog kể chuyện.',
+      gradient: 'linear-gradient(135deg, #78350f 0%, #a16207 65%, #1e293b 100%)',
       ratio: '16:9',
       stylePreset: 'podcast_news',
-      effectPreset: 'none',
+      effectPreset: 'vintage',
+      transitionStyle: 'light_leak',
+      secondaryTransition: 'fade',
+      videoEffect: 'lens_flare',
+      titleAnim: 'fade_smooth',
+      stickerBadge: 'none',
       subTheme: 'classic_white',
-      hookText: '🎙️ Góc nhìn chuyên gia về tự động hóa AI',
-      watermarkText: 'AI Podcast',
-      speed: 1.0,
-      contrast: 1.05,
-      saturation: 1.05
+      hookText: 'Góc nhìn chuyên gia về tự động hóa AI',
+      watermarkText: 'AI Story',
+      speed: 0.95,
+      contrast: 1.02,
+      saturation: 0.92
     },
     {
       id: 'tpl_mono_luxury',
       category: 'business',
-      title: 'Mono Contrast Editorial',
-      desc: 'Tương phản đơn sắc đẳng cấp dành cho thương hiệu thời trang, đồng hồ, bất động sản.',
-      gradient: 'linear-gradient(135deg, #0f172a 0%, #475569 55%, #8b5cf6 100%)',
+      title: 'Luxury Fashion Editorial 9:16',
+      desc: 'Phong cách Luxury cao cấp kết hợp ánh Glow Bloom, chuyển cảnh Circle Reveal cho thời trang & đồng hồ.',
+      gradient: 'linear-gradient(135deg, #0f172a 0%, #475569 55%, #eab308 100%)',
       ratio: '9:16',
       stylePreset: 'cinematic_tech',
-      effectPreset: 'bw_pro',
+      effectPreset: 'luxury',
+      transitionStyle: 'circle_reveal',
+      secondaryTransition: 'black_fade',
+      videoEffect: 'glow_bloom',
+      titleAnim: 'fade_smooth',
+      stickerBadge: 'best_seller',
       subTheme: 'classic_white',
-      hookText: '✨ Thiết kế tối giản — Đẳng cấp khác biệt',
+      hookText: 'Thiết kế tối giản — Đẳng cấp khác biệt',
       watermarkText: 'STUDIO EDITION',
       speed: 1.0,
-      contrast: 1.18,
-      saturation: 0.9
+      contrast: 1.16,
+      saturation: 0.95
     }
   ];
 
@@ -217,8 +271,10 @@
       ratio: '9:16',
       frameStyle: 'blur_fit',
       stylePreset: 'tiktok_viral',
-      effectPreset: 'cyber_blue',
-      transitionStyle: 'fade',
+      effectPreset: 'commercial',
+      transitionStyle: 'zoom',
+      secondaryTransition: 'none',
+      videoEffect: 'sharpen',
       motionStyle: 'pulse_zoom',
       backdropTheme: 'cyber_neon',
       vignette: false,
@@ -237,6 +293,8 @@
       autoSubtitles: true,
       subTheme: 'neon_cyan',
       subtitlePosition: 'bottom',
+      titleAnim: 'pop_bounce',
+      stickerBadge: 'none',
       hookText: '',
       watermarkText: '',
       manualSubtitlesText: '',
@@ -946,10 +1004,19 @@
     const con = Number(state.editor.contrast || 1);
     const sat = Number(state.editor.saturation || 1);
     let extra = '';
-    if (state.editor.effectPreset === 'cyber_blue') extra = 'hue-rotate(8deg) saturate(1.18)';
-    else if (state.editor.effectPreset === 'cinematic') extra = 'contrast(1.08) saturate(0.92)';
-    else if (state.editor.effectPreset === 'warm_viral') extra = 'sepia(0.14) saturate(1.18)';
-    else if (state.editor.effectPreset === 'bw_pro') extra = 'grayscale(1) contrast(1.15)';
+    const ep = state.editor.effectPreset;
+    if (ep === 'cool' || ep === 'cyber_blue') extra = 'hue-rotate(10deg) saturate(1.14)';
+    else if (ep === 'cinematic') extra = 'contrast(1.12) saturate(0.95)';
+    else if (ep === 'warm' || ep === 'warm_viral') extra = 'sepia(0.16) saturate(1.18)';
+    else if (ep === 'vintage') extra = 'sepia(0.28) contrast(0.92) saturate(0.84)';
+    else if (ep === 'film') extra = 'contrast(1.10) sepia(0.08) saturate(1.06)';
+    else if (ep === 'documentary') extra = 'contrast(1.04) saturate(0.96)';
+    else if (ep === 'luxury') extra = 'contrast(1.16) brightness(0.96) saturate(0.90)';
+    else if (ep === 'commercial') extra = 'brightness(1.04) contrast(1.08) saturate(1.22)';
+    else if (ep === 'bw_pro') extra = 'grayscale(1) contrast(1.15)';
+
+    if (state.editor.videoEffect === 'blur') extra += ' blur(1.5px)';
+    if (state.editor.videoEffect === 'glow_bloom') extra += ' brightness(1.06)';
 
     const filterCss = `brightness(${bri.toFixed(2)}) contrast(${con.toFixed(2)}) saturate(${sat.toFixed(2)}) ${extra}`;
     $('editorVideoPlayer').style.filter = filterCss;
@@ -961,6 +1028,24 @@
       hookEl.textContent = state.editor.hookText.trim();
     } else {
       hookEl.style.display = 'none';
+    }
+
+    const stickerEl = $('previewStickerOverlay');
+    if (stickerEl) {
+      const stickerLabels = {
+        hot_trend: '🔥 HOT TREND',
+        best_seller: '💎 BEST SELLER',
+        new_drop: '⚡ NEW 2026 AI',
+        sale_deal: '🏷️ SAN DEAL HOT',
+        rec_dot: '🔴 [REC] LIVE'
+      };
+      const lbl = stickerLabels[state.editor.stickerBadge];
+      if (lbl) {
+        stickerEl.style.display = 'block';
+        stickerEl.textContent = lbl;
+      } else {
+        stickerEl.style.display = 'none';
+      }
     }
 
     $('previewWmOverlay').textContent = state.editor.watermarkText.trim();
@@ -1085,6 +1170,12 @@
     state.editor.ratio = preset.ratio;
     state.editor.frameStyle = preset.frameStyle;
     state.editor.effectPreset = preset.effectPreset;
+    if (preset.transitionStyle) state.editor.transitionStyle = preset.transitionStyle;
+    if (preset.secondaryTransition !== undefined) state.editor.secondaryTransition = preset.secondaryTransition;
+    if (preset.videoEffect !== undefined) state.editor.videoEffect = preset.videoEffect;
+    if (preset.motionStyle !== undefined) state.editor.motionStyle = preset.motionStyle;
+    if (preset.titleAnim !== undefined) state.editor.titleAnim = preset.titleAnim;
+    if (preset.stickerBadge !== undefined) state.editor.stickerBadge = preset.stickerBadge;
     state.editor.subTheme = preset.subTheme;
     state.editor.speed = preset.speed;
     state.editor.brightness = preset.brightness;
@@ -1102,11 +1193,16 @@
     document.querySelectorAll('#stylePresetGroup .style-option').forEach((b) => {
       b.classList.toggle('active', b.dataset.style === state.editor.stylePreset);
     });
+    document.querySelectorAll('#colorGradeGrid .color-grade-chip').forEach((b) => {
+      b.classList.toggle('active', b.dataset.color === state.editor.effectPreset);
+    });
 
     $('edFrameStyle').value = state.editor.frameStyle;
     $('edFastPreset').checked = state.editor.fastPreset;
     $('edEffectPreset').value = state.editor.effectPreset;
     if ($('edTransitionStyle')) $('edTransitionStyle').value = state.editor.transitionStyle || 'none';
+    if ($('edSecondaryTransition')) $('edSecondaryTransition').value = state.editor.secondaryTransition || 'none';
+    if ($('edVideoEffect')) $('edVideoEffect').value = state.editor.videoEffect || 'none';
     if ($('edMotionStyle')) $('edMotionStyle').value = state.editor.motionStyle || 'none';
     if ($('edBackdropTheme')) $('edBackdropTheme').value = state.editor.backdropTheme || 'dark_clean';
     if ($('edVignette')) $('edVignette').checked = Boolean(state.editor.vignette);
@@ -1133,6 +1229,8 @@
     $('edAutoSubtitles').checked = state.editor.autoSubtitles;
     $('edSubTheme').value = state.editor.subTheme;
     $('edSubPos').value = state.editor.subtitlePosition;
+    if ($('edTitleAnim')) $('edTitleAnim').value = state.editor.titleAnim || 'pop_bounce';
+    if ($('edStickerBadge')) $('edStickerBadge').value = state.editor.stickerBadge || 'none';
     $('edHookText').value = state.editor.hookText;
     $('edWatermarkText').value = state.editor.watermarkText;
     $('edManualSubtitles').value = state.editor.manualSubtitlesText;
@@ -1191,6 +1289,8 @@
         trimEnd: Number(state.editor.trimEnd || 0),
         autoCutSilence: state.editor.autoCutSilence,
         transitionStyle: state.editor.transitionStyle || 'none',
+        secondaryTransition: state.editor.secondaryTransition || 'none',
+        videoEffect: state.editor.videoEffect || 'none',
         motionStyle: state.editor.motionStyle || 'none',
         backdropTheme: state.editor.backdropTheme || 'dark_clean',
         vignette: Boolean(state.editor.vignette),
@@ -1205,6 +1305,8 @@
         manualSubtitlesText: state.editor.manualSubtitlesText,
         subTheme: state.editor.subTheme,
         subtitlePosition: state.editor.subtitlePosition,
+        titleAnim: state.editor.titleAnim || 'pop_bounce',
+        stickerBadge: state.editor.stickerBadge || 'none',
         hookText: state.editor.hookText,
         watermarkText: state.editor.watermarkText,
         bgmName: state.editor.bgmName,
@@ -1272,6 +1374,11 @@
     applyStylePreset(tpl.stylePreset);
     state.editor.ratio = tpl.ratio;
     state.editor.effectPreset = tpl.effectPreset;
+    if (tpl.transitionStyle !== undefined) state.editor.transitionStyle = tpl.transitionStyle;
+    if (tpl.secondaryTransition !== undefined) state.editor.secondaryTransition = tpl.secondaryTransition;
+    if (tpl.videoEffect !== undefined) state.editor.videoEffect = tpl.videoEffect;
+    if (tpl.titleAnim !== undefined) state.editor.titleAnim = tpl.titleAnim;
+    if (tpl.stickerBadge !== undefined) state.editor.stickerBadge = tpl.stickerBadge;
     state.editor.subTheme = tpl.subTheme;
     state.editor.hookText = tpl.hookText;
     state.editor.watermarkText = tpl.watermarkText;
@@ -1615,8 +1722,22 @@
     // Editor Sliders & Inputs
     $('edEffectPreset').addEventListener('change', (e) => {
       state.editor.effectPreset = e.target.value;
+      document.querySelectorAll('#colorGradeGrid .color-grade-chip').forEach((b) => {
+        b.classList.toggle('active', b.dataset.color === state.editor.effectPreset);
+      });
       updatePreviewEffects();
       renderTimeline();
+    });
+    document.querySelectorAll('#colorGradeGrid .color-grade-chip').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        state.editor.effectPreset = btn.dataset.color;
+        if ($('edEffectPreset')) $('edEffectPreset').value = btn.dataset.color;
+        document.querySelectorAll('#colorGradeGrid .color-grade-chip').forEach((b) => {
+          b.classList.toggle('active', b === btn);
+        });
+        updatePreviewEffects();
+        renderTimeline();
+      });
     });
     $('edColorBoost').addEventListener('change', (e) => (state.editor.colorBoost = e.target.checked));
     $('edBrightness').addEventListener('input', (e) => {
@@ -1788,6 +1909,29 @@
       $('edTransitionStyle').addEventListener('change', (e) => {
         state.editor.transitionStyle = e.target.value;
         renderTimeline();
+      });
+    }
+    if ($('edSecondaryTransition')) {
+      $('edSecondaryTransition').addEventListener('change', (e) => {
+        state.editor.secondaryTransition = e.target.value;
+      });
+    }
+    if ($('edVideoEffect')) {
+      $('edVideoEffect').addEventListener('change', (e) => {
+        state.editor.videoEffect = e.target.value;
+        updatePreviewEffects();
+        renderTimeline();
+      });
+    }
+    if ($('edTitleAnim')) {
+      $('edTitleAnim').addEventListener('change', (e) => {
+        state.editor.titleAnim = e.target.value;
+      });
+    }
+    if ($('edStickerBadge')) {
+      $('edStickerBadge').addEventListener('change', (e) => {
+        state.editor.stickerBadge = e.target.value;
+        updatePreviewEffects();
       });
     }
     if ($('edMotionStyle')) {
@@ -2202,6 +2346,23 @@
     $('brConfidenceBadge').textContent = `${plan.confidence || 90}% Tin cậy`;
     $('brRatioReason').textContent = `Khuyến nghị ${plan.recommendedRatio} — ${plan.ratioReason || ''}`;
 
+    const transText =
+      plan.secondaryTransition && plan.secondaryTransition !== 'none'
+        ? `${plan.transitionStyle} + ${plan.secondaryTransition}`
+        : plan.transitionStyle || 'fade';
+    if ($('brValTransition')) $('brValTransition').textContent = transText;
+    if ($('brValVideoFx')) $('brValVideoFx').textContent = plan.videoEffect || 'none';
+    if ($('brValColor')) $('brValColor').textContent = plan.effectPreset || 'commercial';
+    if ($('brValMotionGfx')) {
+      const stk = plan.stickerBadge && plan.stickerBadge !== 'none' ? ` + ${plan.stickerBadge}` : '';
+      $('brValMotionGfx').textContent = `${plan.titleAnim || 'pop_bounce'}${stk}`;
+    }
+    if ($('brEffectReasoning')) {
+      $('brEffectReasoning').textContent = plan.effectReasoning
+        ? `💡 Lý do AI chọn combo: ${plan.effectReasoning}`
+        : '';
+    }
+
     const voPrompt = $('brVoiceoverPromptText');
     if (plan.hasSpeech) {
       voPrompt.textContent = '🎤 Video đã có lời thoại gốc — AI sẽ giữ giọng & tạo phụ đề tự động';
@@ -2218,9 +2379,10 @@
 
     const chips = [
       `Tỷ lệ AI: ${plan.recommendedRatio}`,
-      `Chuyển cảnh: ${plan.transitionStyle}`,
+      `Transition: ${transText}`,
+      `Scene FX: ${plan.videoEffect || 'none'}`,
+      `Color: ${plan.effectPreset}`,
       `Chuyển động: ${plan.motionStyle}`,
-      `Bộ lọc: ${plan.effectPreset}`,
       `Tốc độ: ${plan.speed}x`,
       plan.bgmMood ? `Nhạc nền: ${plan.bgmMood}` : 'Nhạc gốc'
     ];
@@ -2233,11 +2395,15 @@
     state.editor.ratio = ratioOverride || plan.recommendedRatio || state.editor.ratio;
     state.editor.effectPreset = plan.effectPreset || state.editor.effectPreset;
     state.editor.transitionStyle = plan.transitionStyle || 'fade';
+    state.editor.secondaryTransition = plan.secondaryTransition || 'none';
+    state.editor.videoEffect = plan.videoEffect || 'none';
     state.editor.motionStyle = plan.motionStyle || 'pulse_zoom';
     state.editor.backdropTheme = plan.backdropTheme || 'cyber_neon';
     state.editor.frameStyle = plan.frameStyle || 'blur_fit';
     state.editor.speed = plan.speed || 1.05;
     state.editor.subTheme = plan.subTheme || 'neon_cyan';
+    state.editor.titleAnim = plan.titleAnim || 'pop_bounce';
+    state.editor.stickerBadge = plan.stickerBadge || 'none';
     state.editor.hookText = plan.hookTitle || '';
     if (plan.bgmMood) state.editor.bgmName = plan.bgmMood;
     if ($('brVoiceoverScriptInput')?.value && state.brain.voiceoverMode !== 'no') {

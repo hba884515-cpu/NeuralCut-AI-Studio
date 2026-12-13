@@ -206,6 +206,27 @@ const SUB_THEMES = {
   }
 };
 
+const STICKER_PRESETS = {
+  hot_trend: { text: 'HOT TREND', color: '&H0045D9FF', outline: '&H000018A8', back: '&HC80F172A' },
+  best_seller: { text: 'BEST SELLER', color: '&H0016CCFA', outline: '&H001E293B', back: '&HC80F172A' },
+  new_drop: { text: 'NEW 2026 AI', color: '&H00FFE500', outline: '&H004D1220', back: '&HC80F172A' },
+  sale_deal: { text: 'SAN DEAL HOT', color: '&H00FFFFFF', outline: '&H001122CC', back: '&HC81122CC' },
+  rec_dot: { text: '[REC] LIVE', color: '&H003B3BFF', outline: '&H00000000', back: '&H80000000' }
+};
+
+function getTitleAnimTag(titleAnim) {
+  if (titleAnim === 'pop_bounce') {
+    return '{\\fad(160,140)\\fscx76\\fscy76\\t(0,170,\\fscx108\\fscy108)\\t(170,290,\\fscx100\\fscy100)}';
+  }
+  if (titleAnim === 'slide_up') {
+    return '{\\fad(220,160)\\fscy82\\t(0,220,\\fscy104)\\t(220,340,\\fscy100)}';
+  }
+  if (titleAnim === 'fade_smooth') {
+    return '{\\fad(320,240)}';
+  }
+  return '';
+}
+
 function buildAssSubtitleFile({
   width = 1080,
   height = 1920,
@@ -214,20 +235,24 @@ function buildAssSubtitleFile({
   hookText = '',
   watermarkText = '',
   theme = 'tiktok_gold',
-  subtitlePosition = 'bottom'
+  subtitlePosition = 'bottom',
+  titleAnim = 'pop_bounce',
+  stickerBadge = 'none'
 }) {
   const styleCfg = SUB_THEMES[theme] || SUB_THEMES.tiktok_gold;
   const minDim = Math.min(width, height);
   const subFontSize = Math.round(minDim * 0.056);
-  const hookFontSize = Math.round(minDim * 0.054);
-  const wmFontSize = Math.round(minDim * 0.030);
+  const hookFontSize = Math.round(minDim * 0.052);
+  const wmFontSize = Math.round(minDim * 0.028);
+  const stickerFontSize = Math.round(minDim * 0.032);
 
   const subAlign =
     subtitlePosition === 'top' ? 8 : subtitlePosition === 'middle' || subtitlePosition === 'center' ? 5 : 2;
   const subMarginV =
     subtitlePosition === 'middle' || subtitlePosition === 'center' ? 0 : Math.round(height * 0.12);
-  const hookMarginV = Math.round(height * 0.065);
+  const hookMarginV = Math.round(height * 0.085);
   const wmMarginV = Math.round(height * 0.03);
+  const stickerMarginV = Math.round(height * 0.035);
   const marginSide = Math.round(width * 0.06);
 
   const localFontsDir = path.join(__dirname, 'fonts');
@@ -235,6 +260,7 @@ function buildAssSubtitleFile({
     fs.existsSync(localFontsDir) &&
     fs.readdirSync(localFontsDir).some((f) => /\.(ttf|otf)$/i.test(f));
   const subFontName = hasCustomFonts ? 'Be Vietnam Pro' : 'Arial';
+  const stickerCfg = STICKER_PRESETS[stickerBadge] || STICKER_PRESETS.hot_trend;
 
   const lines = [
     '[Script Info]',
@@ -249,14 +275,27 @@ function buildAssSubtitleFile({
     `Style: SubStyle,${subFontName},${subFontSize},${styleCfg.primary},&H00FFFFFF,${styleCfg.outline},${styleCfg.back},-1,0,0,0,100,100,0,0,${styleCfg.borderStyle},${styleCfg.outlineSize},2,${subAlign},${marginSide},${marginSide},${subMarginV},1`,
     `Style: HookStyle,${subFontName},${hookFontSize},&H0016CCFA,&H00FFFFFF,&H000F172A,&HC80F172A,-1,0,0,0,100,100,0,0,3,8,0,8,${marginSide},${marginSide},${hookMarginV},1`,
     `Style: WmStyle,${subFontName},${wmFontSize},&H55FFFFFF,&H00FFFFFF,&H88000000,&H00000000,-1,0,0,0,100,100,1,0,1,2,1,9,${marginSide},${Math.round(width * 0.04)},${wmMarginV},1`,
+    `Style: StickerStyle,${subFontName},${stickerFontSize},${stickerCfg.color},&H00FFFFFF,${stickerCfg.outline},${stickerCfg.back},-1,0,0,0,100,100,1,0,3,6,0,7,${Math.round(width * 0.04)},${marginSide},${stickerMarginV},1`,
     '',
     '[Events]',
     'Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text'
   ];
 
   const endStr = formatAssTime(Math.max(1, durationSec));
+  const hookAnim = getTitleAnimTag(titleAnim);
+  const subAnim =
+    titleAnim === 'pop_bounce'
+      ? '{\\fad(100,80)\\fscx90\\fscy90\\t(0,120,\\fscx103\\fscy103)\\t(120,210,\\fscx100\\fscy100)}'
+      : titleAnim === 'fade_smooth'
+        ? '{\\fad(160,120)}'
+        : '';
+
   if (hookText && hookText.trim()) {
-    lines.push(`Dialogue: 2,0:00:00.00,${endStr},HookStyle,,0,0,0,,${escapeAssText(hookText.trim())}`);
+    lines.push(`Dialogue: 2,0:00:00.00,${endStr},HookStyle,,0,0,0,,${hookAnim}${escapeAssText(hookText.trim())}`);
+  }
+  if (stickerBadge && stickerBadge !== 'none' && STICKER_PRESETS[stickerBadge]) {
+    const stickerAnim = '{\\fad(180,150)\\fscx85\\fscy85\\t(0,220,\\fscx106\\fscy106)\\t(220,340,\\fscx100\\fscy100)}';
+    lines.push(`Dialogue: 2,0:00:00.00,${endStr},StickerStyle,,0,0,0,,${stickerAnim}${escapeAssText(stickerCfg.text)}`);
   }
   if (watermarkText && watermarkText.trim()) {
     lines.push(`Dialogue: 1,0:00:00.00,${endStr},WmStyle,,0,0,0,,${escapeAssText(watermarkText.trim())}`);
@@ -266,7 +305,7 @@ function buildAssSubtitleFile({
     if (!seg || !seg.text) continue;
     const st = formatAssTime(seg.startSec);
     const en = formatAssTime(Math.max((Number(seg.startSec) || 0) + 0.25, seg.endSec));
-    lines.push(`Dialogue: 3,${st},${en},SubStyle,,0,0,0,,${escapeAssText(seg.text)}`);
+    lines.push(`Dialogue: 3,${st},${en},SubStyle,,0,0,0,,${subAnim}${escapeAssText(seg.text)}`);
   }
 
   return lines.join('\n') + '\n';
@@ -276,5 +315,6 @@ module.exports = {
   transcribeAudioWithGemini,
   buildSegmentsFromText,
   buildAssSubtitleFile,
-  SUB_THEMES
+  SUB_THEMES,
+  STICKER_PRESETS
 };

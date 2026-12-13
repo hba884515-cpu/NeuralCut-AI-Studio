@@ -48,8 +48,33 @@ function capKeepSegments(segments, maxCount = 24) {
   return list;
 }
 
+const TRANSITION_MAP = {
+  fade: { xfade: 'dissolve', dur: 0.40 },
+  dissolve: { xfade: 'dissolve', dur: 0.40 },
+  zoom: { xfade: 'zoomin', dur: 0.32 },
+  motion_blur: { xfade: 'hblur', dur: 0.30 },
+  glitch: { xfade: 'pixelize', dur: 0.28 },
+  whip_pan: { xfade: 'slideleft', dur: 0.22 },
+  light_leak: { xfade: 'fadewhite', dur: 0.38 },
+  wipe_slide: { xfade: 'wipeleft', dur: 0.35 },
+  wipeleft: { xfade: 'wipeleft', dur: 0.35 },
+  slideright: { xfade: 'slideright', dur: 0.35 },
+  smoothleft: { xfade: 'smoothleft', dur: 0.38 },
+  mask_transition: { xfade: 'diagtl', dur: 0.38 },
+  spin: { xfade: 'radial', dur: 0.36 },
+  blur: { xfade: 'hblur', dur: 0.36 },
+  '3d_flip': { xfade: 'horzopen', dur: 0.34 },
+  pull_in: { xfade: 'squeezev', dur: 0.30 },
+  pull_out: { xfade: 'squeezeh', dur: 0.30 },
+  black_fade: { xfade: 'fadeblack', dur: 0.45 },
+  white_flash: { xfade: 'fadewhite', dur: 0.22 },
+  circle_reveal: { xfade: 'circleopen', dur: 0.38 },
+  circleopen: { xfade: 'circleopen', dur: 0.38 },
+  match_cut: { xfade: 'fadefast', dur: 0.20 }
+};
+
 /**
- * Stage 1: Trim + silence-cut + playback speed normalization into a synced intermediate clip.
+ * Stage 1: Trim + silence-cut + playback speed / speed-ramp + CapCut xfade transitions into a synced clip.
  */
 async function prepareSyncedClip({
   inputPath,
@@ -60,6 +85,8 @@ async function prepareSyncedClip({
   autoCutSilence = false,
   autoSceneBeat = false,
   transitionStyle = 'none',
+  secondaryTransition = 'none',
+  videoEffect = 'none',
   noiseDb = -32,
   minSilenceSec = 0.5,
   speed = 1.0,
@@ -68,9 +95,13 @@ async function prepareSyncedClip({
 }) {
   const startSec = Math.max(0, Number(trimStart) || 0);
   const rawEnd = Number(trimEnd) > startSec ? Math.min(probe.durationSec, Number(trimEnd)) : probe.durationSec;
-  const clampedSpeed = Math.min(1.6, Math.max(0.75, Number(speed) || 1.0));
-  const validTransitions = new Set(['fade', 'wipeleft', 'slideright', 'circleopen', 'smoothleft']);
-  const safeTransition = validTransitions.has(transitionStyle) ? transitionStyle : 'none';
+  let clampedSpeed = Math.min(1.6, Math.max(0.6, Number(speed) || 1.0));
+  if (videoEffect === 'slow_motion') {
+    clampedSpeed = Math.min(clampedSpeed, 0.72);
+  }
+
+  const primaryTrans = TRANSITION_MAP[transitionStyle] || null;
+  const secondaryTrans = TRANSITION_MAP[secondaryTransition] || null;
 
   let keepSegments = [{ start: startSec, end: rawEnd }];
   let silenceInfo = { silenceCount: 0, removedSec: 0 };
@@ -94,41 +125,50 @@ async function prepareSyncedClip({
     }
   }
 
-  // When a continuous clip has no silence breaks and transitions/scene-beats are requested, split into 3 rhythmic scenes
-  if (autoSceneBeat && safeTransition !== 'none' && keepSegments.length === 1) {
-    const span = keepSegments[0].end - keepSegments[0].start;
-    if (span >= 6.0) {
-      const s0 = keepSegments[0].start;
-      const chunk = span / 3;
-      keepSegments = [
-        { start: +s0.toFixed(3), end: +(s0 + chunk).toFixed(3) },
-        { start: +(s0 + chunk).toFixed(3), end: +(s0 + chunk * 2).toFixed(3) },
-        { start: +(s0 + chunk * 2).toFixed(3), end: +keepSegments[0].end.toFixed(3) }
-      ];
+  // Split continuous clips into 3 rhythmic scenes when transitions or speed_ramp are active
+  if ((autoSceneBeat && primaryTrans) || videoEffect === 'speed_ramp') {
+    if (keepSegments.length === 1) {
+      const span = keepSegments[0].end - keepSegments[0].start;
+      if (span >= 4.5) {
+        const s0 = keepSegments[0].start;
+        const chunk = span / 3;
+        keepSegments = [
+          { start: +s0.toFixed(3), end: +(s0 + chunk).toFixed(3) },
+          { start: +(s0 + chunk).toFixed(3), end: +(s0 + chunk * 2).toFixed(3) },
+          { start: +(s0 + chunk * 2).toFixed(3), end: +keepSegments[0].end.toFixed(3) }
+        ];
+      }
     }
   }
+
+  const segSpeeds = keepSegments.map((_, idx) => {
+    if (videoEffect === 'speed_ramp' && keepSegments.length >= 2) {
+      return idx % 2 === 1 ? 0.72 : 1.32;
+    }
+    return clampedSpeed;
+  });
 
   const isUntouched =
     keepSegments.length === 1 &&
     keepSegments[0].start <= 0.05 &&
     keepSegments[0].end >= probe.durationSec - 0.1 &&
-    Math.abs(clampedSpeed - 1.0) < 0.01;
+    Math.abs(segSpeeds[0] - 1.0) < 0.01;
 
   if (isUntouched) {
     return { clipPath: inputPath, clipProbe: probe, silenceInfo };
   }
 
-  const segDurs = keepSegments.map(s => (s.end - s.start) / clampedSpeed);
+  const segDurs = keepSegments.map((s, idx) => (s.end - s.start) / segSpeeds[idx]);
   const canXfade =
-    safeTransition !== 'none' &&
+    Boolean(primaryTrans) &&
     keepSegments.length >= 2 &&
     keepSegments.length <= 8 &&
-    segDurs.every(d => d >= 1.1);
+    segDurs.every((d) => d >= 0.9);
 
   onProgress(
     canXfade
-      ? `Đang cắt ghép ${keepSegments.length} cảnh + chuyển cảnh ${safeTransition} (${clampedSpeed}x)...`
-      : `Đang ghép ${keepSegments.length} đoạn video mượt (${clampedSpeed}x)...`
+      ? `Đang cắt ghép ${keepSegments.length} cảnh + chuyển cảnh ${transitionStyle}${secondaryTrans ? ' / ' + secondaryTransition : ''}...`
+      : `Đang ghép ${keepSegments.length} đoạn video mượt${videoEffect === 'speed_ramp' ? ' (Speed Ramp)' : ` (${clampedSpeed}x)`}...`
   );
 
   const parts = [];
@@ -138,26 +178,30 @@ async function prepareSyncedClip({
   keepSegments.forEach((seg, idx) => {
     const vTag = `v${idx}`;
     const aTag = `a${idx}`;
-    const speedV = Math.abs(clampedSpeed - 1.0) >= 0.01 ? `,setpts=PTS/${clampedSpeed}` : '';
+    const sp = segSpeeds[idx];
+    const speedV = Math.abs(sp - 1.0) >= 0.01 ? `,setpts=PTS/${sp.toFixed(3)}` : '';
     const fpsNorm = canXfade ? ',fps=30,format=yuv420p' : '';
     parts.push(`[0:v]trim=start=${seg.start}:end=${seg.end},setpts=PTS-STARTPTS${speedV}${fpsNorm}[${vTag}]`);
     concatInputs.push(`[${vTag}]`);
     if (hasA) {
-      const speedA = Math.abs(clampedSpeed - 1.0) >= 0.01 ? `,atempo=${clampedSpeed}` : '';
+      const speedA = Math.abs(sp - 1.0) >= 0.01 ? `,atempo=${sp.toFixed(3)}` : '';
       parts.push(`[0:a]atrim=start=${seg.start}:end=${seg.end},asetpts=PTS-STARTPTS${speedA}[${aTag}]`);
       concatInputs.push(`[${aTag}]`);
     }
   });
 
   if (canXfade) {
-    const xfadeDur = 0.35;
     let prevV = 'v0';
     let accDur = segDurs[0];
+    const xfadeDurs = [];
     for (let i = 1; i < keepSegments.length; i++) {
+      const chosen = secondaryTrans && i % 2 === 0 ? secondaryTrans : primaryTrans;
+      const xfadeDur = Math.min(chosen.dur, Math.max(0.18, segDurs[i] * 0.35));
+      xfadeDurs.push(xfadeDur);
       const nextV = `v${i}`;
       const outV = i === keepSegments.length - 1 ? 'vcat' : `vx${i}`;
       const offset = Math.max(0.1, +(accDur - xfadeDur).toFixed(3));
-      parts.push(`[${prevV}][${nextV}]xfade=transition=${safeTransition}:duration=${xfadeDur}:offset=${offset}[${outV}]`);
+      parts.push(`[${prevV}][${nextV}]xfade=transition=${chosen.xfade}:duration=${xfadeDur.toFixed(2)}:offset=${offset}[${outV}]`);
       prevV = outV;
       accDur = accDur + segDurs[i] - xfadeDur;
     }
@@ -166,7 +210,7 @@ async function prepareSyncedClip({
       for (let i = 1; i < keepSegments.length; i++) {
         const nextA = `a${i}`;
         const outA = i === keepSegments.length - 1 ? 'acat' : `ax${i}`;
-        parts.push(`[${prevA}][${nextA}]acrossfade=d=${xfadeDur}[${outA}]`);
+        parts.push(`[${prevA}][${nextA}]acrossfade=d=${xfadeDurs[i - 1].toFixed(2)}[${outA}]`);
         prevA = outA;
       }
     }
@@ -195,11 +239,103 @@ async function prepareSyncedClip({
   return { clipPath: prepPath, clipProbe, silenceInfo };
 }
 
+function buildColorGradingChain(effectPreset, baseContrast, baseBright, baseSat, vignette) {
+  let c = `,eq=contrast=${baseContrast.toFixed(2)}:brightness=${baseBright.toFixed(2)}:saturation=${baseSat.toFixed(2)}`;
+  if (effectPreset === 'cinematic') {
+    c += ',colorbalance=rs=-0.05:gs=-0.01:bs=0.07:rh=0.05:bh=-0.03';
+  } else if (effectPreset === 'warm' || effectPreset === 'warm_viral') {
+    c += ',colorbalance=rs=0.08:gs=0.03:bs=-0.06:rm=0.04';
+  } else if (effectPreset === 'cool' || effectPreset === 'cyber_blue') {
+    c += ',colorbalance=rs=-0.05:bs=0.10:bm=0.06:bh=0.05';
+  } else if (effectPreset === 'vintage') {
+    c += ',eq=contrast=0.92:brightness=0.03:saturation=0.80,colorbalance=rs=0.07:gs=0.04:bs=-0.07';
+  } else if (effectPreset === 'film') {
+    c += ',colorbalance=gs=0.03:bs=0.02:rh=0.05:bh=-0.04,noise=alls=5:allf=t';
+  } else if (effectPreset === 'documentary') {
+    c += ',unsharp=3:3:0.4';
+  } else if (effectPreset === 'luxury') {
+    c += ',eq=contrast=1.10:brightness=-0.03:saturation=0.90,colorbalance=rs=0.04:gs=0.02:bs=-0.03:rh=0.06:gh=0.04';
+  } else if (effectPreset === 'commercial') {
+    c += ',eq=brightness=0.03:saturation=1.16,unsharp=5:5:0.7';
+  } else if (effectPreset === 'bw_pro') {
+    c += ',hue=s=0';
+  }
+  if (vignette) c += ',vignette=PI/6';
+  return c;
+}
+
+function appendVideoEffectStage(vFilters, videoEffect, W, H) {
+  if (videoEffect === 'glow_bloom') {
+    vFilters.push(
+      '[vcolor]split=2[vfx_a][vfx_b]',
+      '[vfx_b]gblur=sigma=12,eq=brightness=0.07:contrast=1.22[vfx_gl]',
+      '[vfx_a][vfx_gl]blend=all_mode=screen:all_opacity=0.28[vfx]'
+    );
+    return;
+  }
+  if (videoEffect === 'lens_flare') {
+    const fw = Math.max(2, Math.floor(W / 2));
+    const fh = Math.max(2, Math.floor(H / 2));
+    vFilters.push(
+      '[vcolor]split=2[vfx_a][vfx_b]',
+      `[vfx_b]crop=${fw}:${fh}:0:0,eq=brightness=0.28:saturation=1.45,colorbalance=rh=0.12:gh=0.06:bh=-0.05,gblur=sigma=26,scale=${W}:${H}:flags=bilinear[vfx_fl]`,
+      '[vfx_a][vfx_fl]blend=all_mode=screen:all_opacity=0.24[vfx]'
+    );
+    return;
+  }
+  if (videoEffect === 'light_rays') {
+    const rh = Math.max(2, Math.floor(H / 3));
+    vFilters.push(
+      '[vcolor]split=2[vfx_a][vfx_b]',
+      `[vfx_b]crop=${W}:${rh}:0:0,eq=brightness=0.22:contrast=1.2,colorbalance=bh=0.10:rh=0.05,gblur=sigma=24,scale=${W}:${H}:flags=bilinear[vfx_lr]`,
+      '[vfx_a][vfx_lr]blend=all_mode=screen:all_opacity=0.22,unsharp=5:5:0.7[vfx]'
+    );
+    return;
+  }
+  if (videoEffect === 'camera_shake') {
+    const sw = Math.round((W * 1.06) / 2) * 2;
+    const sh = Math.round((H * 1.06) / 2) * 2;
+    vFilters.push(
+      `[vcolor]scale=${sw}:${sh},crop=${W}:${H}:'(iw-ow)/2+6*sin(t*22)':'(ih-oh)/2+5*cos(t*18)'[vfx]`
+    );
+    return;
+  }
+  if (videoEffect === 'film_grain') {
+    vFilters.push('[vcolor]noise=alls=14:allf=t+u[vfx]');
+    return;
+  }
+  if (videoEffect === 'rgb_split') {
+    vFilters.push('[vcolor]rgbashift=rh=-5:bh=5:rv=1:bv=-1[vfx]');
+    return;
+  }
+  if (videoEffect === 'vhs') {
+    vFilters.push('[vcolor]rgbashift=rh=-6:bh=6,noise=alls=18:allf=t,eq=saturation=0.88:contrast=1.10[vfx]');
+    return;
+  }
+  if (videoEffect === 'blur') {
+    vFilters.push('[vcolor]boxblur=2:1[vfx]');
+    return;
+  }
+  if (videoEffect === 'sharpen') {
+    vFilters.push('[vcolor]unsharp=5:5:1.15:5:5:0.0[vfx]');
+    return;
+  }
+  if (videoEffect === 'vignette') {
+    vFilters.push('[vcolor]vignette=PI/4.5[vfx]');
+    return;
+  }
+  if (videoEffect === 'particle_depth') {
+    vFilters.push('[vcolor]vignette=PI/5,noise=alls=6:allf=t,unsharp=5:5:0.8[vfx]');
+    return;
+  }
+  vFilters.push('[vcolor]copy[vfx]');
+}
+
 /**
  * Full automated video edit pipeline:
- * 1) Silence removal + trim + speed normalization
- * 2) AI Gemini subtitle generation (or manual script)
- * 3) Ratio framing (9:16 / 16:9 / 1:1 / keep), color boost, BGM mix, and ASS hook/watermark/subtitles burn-in
+ * 1) Silence removal + trim + speed/speed-ramp + CapCut xfade transitions
+ * 2) AI Gemini subtitle generation + Motion Graphics (titleAnim, stickerBadge)
+ * 3) Ratio framing, 8 CapCut Color Grading looks, Video Effects, BGM mix, and ASS burn-in
  */
 async function runAutoEditJob(options = {}, onProgress = () => {}) {
   const {
@@ -214,6 +350,8 @@ async function runAutoEditJob(options = {}, onProgress = () => {}) {
     autoCutSilence = true,
     autoSceneBeat = false,
     transitionStyle = 'none',
+    secondaryTransition = 'none',
+    videoEffect = 'none',
     motionStyle = 'none',
     backdropTheme = 'dark_clean',
     vignette = false,
@@ -231,6 +369,8 @@ async function runAutoEditJob(options = {}, onProgress = () => {}) {
     subSegmentsOverride = null,
     subTheme = 'classic_white',
     subtitlePosition = 'bottom',
+    titleAnim = 'pop_bounce',
+    stickerBadge = 'none',
     hookText = '',
     watermarkText = '',
     bgmPath: rawBgmPath = '',
@@ -272,7 +412,7 @@ async function runAutoEditJob(options = {}, onProgress = () => {}) {
   onProgress('Đang đọc thông số video gốc...');
   const origProbe = await probeVideo(inputPath);
 
-  // Stage 1: Cut silence & trim & CapCut transitions
+  // Stage 1: Cut silence & trim & CapCut transitions / Speed Ramp / Slow Motion
   const prepPath = path.resolve(workDir, 'prep_clip.mp4');
   const { clipPath, clipProbe, silenceInfo } = await prepareSyncedClip({
     inputPath,
@@ -283,6 +423,8 @@ async function runAutoEditJob(options = {}, onProgress = () => {}) {
     autoCutSilence,
     autoSceneBeat,
     transitionStyle,
+    secondaryTransition,
+    videoEffect,
     noiseDb,
     minSilenceSec,
     speed,
@@ -290,7 +432,7 @@ async function runAutoEditJob(options = {}, onProgress = () => {}) {
     onProgress
   });
 
-  // Stage 2: Subtitles & hook copy
+  // Stage 2: Subtitles & Motion Graphics
   let segments = [];
   let generatedHook = '';
   let generatedCaption = '';
@@ -321,12 +463,17 @@ async function runAutoEditJob(options = {}, onProgress = () => {}) {
     }
   }
 
-  // Stage 3: Build final render filtergraph
+  // Stage 3: Build final render filtergraph (Color Grading + Video Effect + Motion Graphics)
   const finalHook = (hookText && hookText.trim()) ? hookText.trim() : generatedHook;
   const targetDim = resolveTargetDimensions(ratio, clipProbe.width, clipProbe.height, fastPreset);
   const { width: W, height: H } = targetDim;
 
-  const hasAssOverlay = Boolean(segments.length > 0 || finalHook || (watermarkText && watermarkText.trim()));
+  const hasAssOverlay = Boolean(
+    segments.length > 0 ||
+    finalHook ||
+    (watermarkText && watermarkText.trim()) ||
+    (stickerBadge && stickerBadge !== 'none')
+  );
   const assFileName = 'overlay.ass';
   if (hasAssOverlay) {
     const assContent = buildAssSubtitleFile({
@@ -337,22 +484,19 @@ async function runAutoEditJob(options = {}, onProgress = () => {}) {
       hookText: finalHook,
       watermarkText: watermarkText ? watermarkText.trim() : '',
       theme: subTheme,
-      subtitlePosition
+      subtitlePosition,
+      titleAnim,
+      stickerBadge
     });
     fs.writeFileSync(path.join(workDir, assFileName), assContent, 'utf8');
   }
 
-  onProgress(`Đang render video chuẩn ${W}x${H} (FFmpeg)...`);
+  onProgress(`Đang render video chuẩn ${W}x${H} (FFmpeg: Color ${effectPreset} + FX ${videoEffect})...`);
   const vFilters = [];
   const baseContrast = Math.min(1.6, Math.max(0.6, (Number(contrast) || 1.0) + (colorBoost ? 0.05 : 0)));
   const baseBright = Math.min(0.35, Math.max(-0.35, (Number(brightness) || 0) + (colorBoost ? 0.01 : 0)));
-  const baseSat = Math.min(2.0, Math.max(0.0, (Number(saturation) || 1.0) + (colorBoost ? 0.12 : 0)));
-  let colorFilter = `,eq=contrast=${baseContrast.toFixed(2)}:brightness=${baseBright.toFixed(2)}:saturation=${baseSat.toFixed(2)}`;
-  if (effectPreset === 'cyber_blue') colorFilter += ',colorbalance=bs=0.09:bm=0.06:bh=0.04';
-  else if (effectPreset === 'cinematic') colorFilter += ',colorbalance=rs=-0.04:bs=0.05:rm=0.03';
-  else if (effectPreset === 'warm_viral') colorFilter += ',colorbalance=rs=0.06:gs=0.02:bs=-0.05';
-  else if (effectPreset === 'bw_pro') colorFilter += ',hue=s=0';
-  if (vignette) colorFilter += ',vignette=PI/6';
+  const baseSat = Math.min(2.0, Math.max(0.0, (Number(saturation) || 1.0) + (colorBoost ? 0.10 : 0)));
+  const colorFilter = buildColorGradingChain(effectPreset, baseContrast, baseBright, baseSat, vignette);
 
   const safeFps = Math.max(15, Math.min(60, Math.round(clipProbe.fps || 30)));
   let motionFilter = '';
@@ -367,25 +511,27 @@ async function runAutoEditJob(options = {}, onProgress = () => {}) {
   else if (backdropTheme === 'warm_luxury') bgThemeFilter = 'eq=brightness=-0.08,colorbalance=rs=0.08:gs=0.03:bs=-0.05';
   else if (backdropTheme === 'dark_clean') bgThemeFilter = 'eq=brightness=-0.18';
 
+  if (ratio === 'keep') {
+    vFilters.push(`[0:v]scale=${W}:${H}:flags=lanczos${colorFilter}${motionFilter},format=yuv420p[vcolor]`);
+  } else if (frameStyle === 'crop_fill') {
+    vFilters.push(`[0:v]scale=${W}:${H}:force_original_aspect_ratio=increase,crop=${W}:${H}${colorFilter}${motionFilter},format=yuv420p[vcolor]`);
+  } else {
+    vFilters.push(
+      `[0:v]split=2[bgsrc][fgsrc]`,
+      `[bgsrc]scale=${W}:${H}:force_original_aspect_ratio=increase,crop=${W}:${H},boxblur=20:2,${bgThemeFilter}[bg]`,
+      `[fgsrc]scale=${W}:${H}:force_original_aspect_ratio=decrease${colorFilter}[fg]`,
+      `[bg][fg]overlay=(W-w)/2:(H-h)/2${motionFilter},format=yuv420p[vcolor]`
+    );
+  }
+
+  appendVideoEffectStage(vFilters, videoEffect, W, H);
+
   const fontsDir = path.join(__dirname, 'fonts');
   const hasFontsDir =
     fs.existsSync(fontsDir) && fs.readdirSync(fontsDir).some((f) => /\.(ttf|otf)$/i.test(f));
   const assOpts = hasFontsDir ? `:fontsdir='${fontsDir.replace(/\\/g, '/').replace(/:/g, '\\:')}'` : '';
   const assFilter = hasAssOverlay ? `,ass=${assFileName}${assOpts}` : '';
-
-  if (ratio === 'keep') {
-    vFilters.push(`[0:v]scale=${W}:${H}:flags=lanczos${colorFilter}${motionFilter}${assFilter},format=yuv420p[vout]`);
-  } else if (frameStyle === 'crop_fill') {
-    vFilters.push(`[0:v]scale=${W}:${H}:force_original_aspect_ratio=increase,crop=${W}:${H}${colorFilter}${motionFilter}${assFilter},format=yuv420p[vout]`);
-  } else {
-    // Blurred backdrop themed + sharp foreground (with optional motion on composite)
-    vFilters.push(
-      `[0:v]split=2[bgsrc][fgsrc]`,
-      `[bgsrc]scale=${W}:${H}:force_original_aspect_ratio=increase,crop=${W}:${H},boxblur=20:2,${bgThemeFilter}[bg]`,
-      `[fgsrc]scale=${W}:${H}:force_original_aspect_ratio=decrease${colorFilter}[fg]`,
-      `[bg][fg]overlay=(W-w)/2:(H-h)/2${motionFilter}${assFilter},format=yuv420p[vout]`
-    );
-  }
+  vFilters.push(`[vfx]format=yuv420p${assFilter},format=yuv420p[vout]`);
 
   const hasVoiceover = Boolean(voiceoverPath && fs.existsSync(voiceoverPath));
   const hasBgm = Boolean(bgmPath && fs.existsSync(bgmPath));

@@ -209,25 +209,39 @@ function buildFallbackBrainPlan({ probe, silenceInfo, isImage }) {
   const portrait = (probe.height || 0) >= (probe.width || 0);
   const ratio = portrait ? '9:16' : '16:9';
   const hasSpeech = Boolean(probe.hasAudio && !isImage);
+  const effectPreset = portrait ? 'commercial' : 'cinematic';
+  const transitionStyle = portrait ? 'zoom' : 'fade';
+  const secondaryTransition = portrait ? 'match_cut' : 'none';
+  const videoEffect = isImage ? 'lens_flare' : portrait ? 'sharpen' : 'film_grain';
+  const titleAnim = portrait ? 'pop_bounce' : 'fade_smooth';
+  const stickerBadge = portrait ? 'hot_trend' : 'none';
+
   return {
     category: 'product_sales',
     categoryLabel: hasSpeech ? 'Chia sẻ / Giới thiệu Nội dung' : 'Trình diễn Hình ảnh / Sản phẩm',
     detectedSubject: isImage ? 'Ảnh sản phẩm / Chủ thể tĩnh' : 'Video nội dung cần dựng tự động',
-    confidence: 78,
+    confidence: 80,
     hasSpeech,
     recommendedRatio: ratio,
     ratioReason: portrait
       ? 'Video có khung dọc tự nhiên, khuyến nghị 9:16 chuẩn TikTok & Reels.'
       : 'Video có khung ngang, khuyến nghị 16:9 chuẩn YouTube hoặc 9:16 blur nếu đăng TikTok.',
     recommendedStyle: portrait ? 'tiktok_viral' : 'cinematic_tech',
-    effectPreset: 'cyber_blue',
-    transitionStyle: 'fade',
+    effectPreset,
+    transitionStyle,
+    secondaryTransition,
+    videoEffect,
     motionStyle: isImage ? 'smooth_ken_burns' : 'pulse_zoom',
-    backdropTheme: 'cyber_neon',
+    backdropTheme: portrait ? 'cyber_neon' : 'dark_clean',
     frameStyle: 'blur_fit',
     speed: 1.05,
     subTheme: 'neon_cyan',
-    hookTitle: '✨ Nổi Bật Điểm Nhấn Ngay Hôm Nay',
+    titleAnim,
+    stickerBadge,
+    effectReasoning: portrait
+      ? 'Khung dọc TikTok hợp chuyển cảnh Zoom + Match Cut, hiệu ứng Sharpen sắc nét và màu Commercial rực rỡ.'
+      : 'Khung ngang hợp chuyển cảnh Fade/Dissolve cảm xúc, hạt Film Grain nhẹ và màu Cinematic điện ảnh.',
+    hookTitle: 'Nổi Bật Điểm Nhấn Ngay Hôm Nay',
     socialCaption: 'Video được dựng tự động bởi Bộ Não NeuralCut AI Studio #NeuralCutAI #AutoEdit',
     bgmMood: 'cyber_ai_pulse.mp3',
     needsVoiceover: !hasSpeech,
@@ -241,17 +255,17 @@ function buildFallbackBrainPlan({ probe, silenceInfo, isImage }) {
     reasoningSteps: [
       `Đã quét thông số khung hình ${probe.width}x${probe.height} (${probe.durationSec}s).`,
       `Phát hiện ${silenceInfo.silenceCount} khoảng lặng (${silenceInfo.removedSec}s có thể cắt gọn).`,
+      `Phân biệt 4 nhóm: Transition (${transitionStyle}), Video Effect (${videoEffect}), Color (${effectPreset}), Motion Graphics (${titleAnim}).`,
       hasSpeech
-        ? 'Nhận thấy video có luồng âm thanh -> Chế độ lọc khoảng lặng + phụ đề.'
-        : 'Video không có giọng nói -> Khuyến nghị bật Voiceover AI + nhạc nền tự động.',
-      `Khuyến nghị tỷ lệ ${ratio} kết hợp chuyển cảnh Fade và chuyển động nhịp Beat.`
+        ? 'Nhận thấy video có luồng âm thanh -> Lọc khoảng lặng + phụ đề AI.'
+        : 'Video không có giọng nói -> Khuyến nghị Voiceover AI + nhạc nền tự động.'
     ]
   };
 }
 
 /**
  * Multimodal AI Brain: observes keyframes + audio together, classifies content & product,
- * recommends ratio and voiceover script, and prepares an autonomous CapCut-grade Edit Plan.
+ * recommends ratio and voiceover script, and prepares an autonomous CapCut-grade 4-pillar Edit Plan.
  */
 async function measureAndPlanWithBrain({ inputPath, workDir, bgmDir = '' }) {
   if (!fs.existsSync(workDir)) fs.mkdirSync(workDir, { recursive: true });
@@ -291,27 +305,37 @@ async function measureAndPlanWithBrain({ inputPath, workDir, bgmDir = '' }) {
   const inputBlocks = [];
 
   const prompt = [
-    'Bạn là BỘ NÃO ĐẠO DIỄN & DỰNG VIDEO AI (cấp độ chuyên gia CapCut + Giám đốc Sáng tạo).',
-    'Hãy QUAN SÁT CÁC KHUNG HÌNH đính kèm và NGHE ÂM THANH (nếu có) như một con người thực thụ để đo lường video này.',
+    'Bạn là BỘ NÃO ĐẠO DIỄN & DỰNG VIDEO AI chuẩn CapCut Pro.',
+    'Hãy QUAN SÁT CÁC KHUNG HÌNH đính kèm và NGHE ÂM THANH (nếu có) như một con người thực thụ để phân tích nội dung và tự quyết định bộ thông số dựng chuyên nghiệp nhất.',
     `Thông số thô: ${probe.width}x${probe.height}, thời lượng ${probe.durationSec}s, hasAudio=${probe.hasAudio}, isImage=${isImage}.`,
+    'NGUYÊN TẮC QUAN TRỌNG: Không nhồi nhét tất cả hiệu ứng vào một video! Chỉ chọn tối đa 1–2 kiểu Transition nhất quán xuyên suốt + 1 Video Effect phù hợp + 1 Color Grading + Motion Graphics ăn khớp nội dung.',
     'NHIỆM VỤ BẮT BUỘC:',
-    '1. Xác định chính xác category trong ["fashion_sales", "product_sales", "education", "entertainment", "tech_news", "vlog_lifestyle"].',
-    '2. Mô tả detectedSubject thật cụ thể bằng tiếng Việt (ví dụ nếu bán quần áo hãy ghi rõ "Bán hàng Thời trang: Áo thun/Váy nữ...", nếu giáo dục ghi rõ chủ đề giảng dạy...).',
-    '3. Kiểm tra xem âm thanh có giọng nói con người rõ ràng hay không (hasSpeech: true/false).',
-    '4. Khuyến nghị tỷ lệ tối ưu recommendedRatio ("9:16", "16:9", "1:1") và lý do ratioReason.',
-    '5. Chọn thông số dựng CapCut tự động:',
-    '   - recommendedStyle: "tiktok_viral" | "cinematic_tech" | "podcast_news" | "product_review"',
-    '   - effectPreset: "warm_viral" (bán quần áo/mỹ phẩm/đồ ăn) | "cyber_blue" (công nghệ/AI/tin tức) | "cinematic" (vlog/giáo dục sâu) | "bw_pro" | "none"',
-    '   - transitionStyle: "fade" | "wipeleft" | "slideright" | "circleopen" | "smoothleft"',
-    '   - motionStyle: "pulse_zoom" (bán hàng/giải trí năng động) | "smooth_ken_burns" (giáo dục/cinematic) | "none"',
-    '   - backdropTheme: "cyber_neon" | "warm_luxury" | "dark_clean"',
-    '   - frameStyle: "blur_fit" | "crop_fill"',
-    '   - speed: số thực từ 0.95 đến 1.15',
-    '   - subTheme: "neon_cyan" | "tiktok_gold" | "classic_white" | "boxed_dark"',
-    '   - bgmMood: chọn đúng 1 trong ["hot_trend_beat.mp3", "cyber_ai_pulse.mp3", "chill_education.mp3"]',
-    '6. Nếu video KHÔNG có giọng nói (hasSpeech=false, ví dụ quay quần áo/sản phẩm chỉ có nhạc hoặc im lặng), đặt needsVoiceover=true, giải thích voiceoverReason và viết sẵn 1 đoạn voiceoverScript tiếng Việt tự nhiên 15-28 từ khớp sản phẩm/bối cảnh đang quay để AI tự đọc lồng tiếng.',
-    '7. Nếu video CÓ giọng nói (hasSpeech=true), trích xuất segments phụ đề tiếng Việt chuẩn từng câu (startSec, endSec, text). Nếu hasSpeech=false, để segments=[] (server sẽ tự khớp với voiceover nếu user bật).',
-    '8. Trả về reasoningSteps: 4-5 câu ngắn tường thuật lại suy nghĩ đo lường của Bộ Não AI.'
+    '1. Xác định category trong ["fashion_sales", "product_sales", "education", "entertainment", "tech_news", "vlog_lifestyle"].',
+    '2. Mô tả detectedSubject cụ thể bằng tiếng Việt (VD: "Bán hàng Thời trang: Áo thun nữ", "Review công nghệ / AI", "Video kể chuyện cảm xúc"...).',
+    '3. Xác định hasSpeech (true/false) dựa trên luồng âm thanh thực tế.',
+    '4. Khuyến nghị recommendedRatio ("9:16", "16:9", "1:1") và ratioReason.',
+    '5. Quyết định đủ 4 NHÓM CHỨC NĂNG CAPCUT:',
+    '   - [A] TRANSITIONS (chỉ chọn 1–2 kiểu nhất quán):',
+    '     * transitionStyle: "fade" (kể chuyện/cảm xúc) | "zoom" (quảng cáo/TikTok) | "motion_blur" (nhanh/năng động) | "glitch" (công nghệ/gaming/trailer) | "whip_pan" (chuyển động mạnh) | "light_leak" (nghệ thuật/hoài niệm) | "wipe_slide" | "mask_transition" | "spin" | "blur" | "3d_flip" | "pull_in" | "pull_out" | "black_fade" | "white_flash" | "circle_reveal" | "match_cut"',
+    '     * secondaryTransition: "none" hoặc 1 kiểu bổ trợ cùng tông (VD "match_cut" hoặc "white_flash")',
+    '   - [B] VIDEO EFFECTS (hiệu ứng trong cảnh — chọn đúng 1 hiệu ứng chủ đạo hợp cảnh nhất):',
+    '     * videoEffect: "none" | "slow_motion" (chậm cảm xúc) | "speed_ramp" (nhanh-chậm năng động) | "camera_shake" (hành động/gaming) | "lens_flare" (ánh sáng/thời trang/nghệ thuật) | "film_grain" (điện ảnh/hoài cổ) | "rgb_split" (công nghệ/glitch) | "glow_bloom" (làm đẹp/luxury) | "vignette" (tập trung chủ thể) | "blur" | "sharpen" (sản phẩm/quảng cáo nét) | "vhs" (retro) | "light_rays" | "particle_depth"',
+    '   - [C] FILTERS / COLOR GRADING (8 phong cách màu chuẩn):',
+    '     * effectPreset: "cinematic" (điện ảnh) | "warm" (ấm áp) | "cool" (lạnh công nghệ) | "vintage" (hoài cổ) | "film" (màu phim Kodak) | "documentary" (tự nhiên chân thực) | "luxury" (sang trọng) | "commercial" (quảng cáo sản phẩm sáng nét)',
+    '   - [D] MOTION GRAPHICS & STYLE:',
+    '     * recommendedStyle: "tiktok_viral" | "cinematic_tech" | "podcast_news" | "product_review"',
+    '     * motionStyle: "pulse_zoom" | "smooth_ken_burns" | "none"',
+    '     * titleAnim: "pop_bounce" | "slide_up" | "fade_smooth" | "none"',
+    '     * stickerBadge: "none" | "hot_trend" | "best_seller" | "new_drop" | "sale_deal" | "rec_dot"',
+    '     * subTheme: "neon_cyan" | "tiktok_gold" | "classic_white" | "boxed_dark"',
+    '     * backdropTheme: "cyber_neon" | "warm_luxury" | "dark_clean"',
+    '     * frameStyle: "blur_fit" | "crop_fill"',
+    '     * speed: số thực từ 0.85 đến 1.15',
+    '     * bgmMood: "hot_trend_beat.mp3" | "cyber_ai_pulse.mp3" | "chill_education.mp3"',
+    '     * effectReasoning: 1-2 câu giải thích ngắn vì sao chọn bộ 4 hiệu ứng trên.',
+    '6. Nếu hasSpeech=false, đặt needsVoiceover=true, viết voiceoverScript tiếng Việt tự nhiên 15-28 từ khớp sản phẩm/bối cảnh.',
+    '7. Nếu hasSpeech=true, trích xuất segments phụ đề tiếng Việt chuẩn từng câu (startSec, endSec, text); nếu hasSpeech=false để segments=[].',
+    '8. Trả về reasoningSteps: 4-5 câu ngắn tường thuật lại tư duy chọn hiệu ứng của Bộ Não AI.'
   ].join('\n');
 
   inputBlocks.push({ type: 'text', text: prompt });
@@ -351,11 +375,16 @@ async function measureAndPlanWithBrain({ inputPath, workDir, bgmDir = '' }) {
       recommendedStyle: { type: 'string' },
       effectPreset: { type: 'string' },
       transitionStyle: { type: 'string' },
+      secondaryTransition: { type: 'string' },
+      videoEffect: { type: 'string' },
       motionStyle: { type: 'string' },
       backdropTheme: { type: 'string' },
       frameStyle: { type: 'string' },
       speed: { type: 'number' },
       subTheme: { type: 'string' },
+      titleAnim: { type: 'string' },
+      stickerBadge: { type: 'string' },
+      effectReasoning: { type: 'string' },
       hookTitle: { type: 'string' },
       socialCaption: { type: 'string' },
       bgmMood: { type: 'string' },
@@ -385,7 +414,12 @@ async function measureAndPlanWithBrain({ inputPath, workDir, bgmDir = '' }) {
       'ratioReason',
       'effectPreset',
       'transitionStyle',
+      'secondaryTransition',
+      'videoEffect',
       'motionStyle',
+      'titleAnim',
+      'stickerBadge',
+      'effectReasoning',
       'hookTitle',
       'socialCaption',
       'needsVoiceover',
@@ -441,13 +475,18 @@ async function measureAndPlanWithBrain({ inputPath, workDir, bgmDir = '' }) {
             recommendedRatio: validRatio,
             ratioReason: parsed.ratioReason || '',
             recommendedStyle: parsed.recommendedStyle || 'tiktok_viral',
-            effectPreset: parsed.effectPreset || 'cyber_blue',
+            effectPreset: parsed.effectPreset || 'commercial',
             transitionStyle: parsed.transitionStyle || 'fade',
+            secondaryTransition: parsed.secondaryTransition || 'none',
+            videoEffect: parsed.videoEffect || 'none',
             motionStyle: parsed.motionStyle || 'pulse_zoom',
             backdropTheme: parsed.backdropTheme || 'cyber_neon',
             frameStyle: parsed.frameStyle || 'blur_fit',
-            speed: Math.min(1.25, Math.max(0.9, Number(parsed.speed) || 1.05)),
+            speed: Math.min(1.25, Math.max(0.85, Number(parsed.speed) || 1.05)),
             subTheme: parsed.subTheme || 'neon_cyan',
+            titleAnim: parsed.titleAnim || 'pop_bounce',
+            stickerBadge: parsed.stickerBadge || 'none',
+            effectReasoning: String(parsed.effectReasoning || '').trim(),
             hookTitle: String(parsed.hookTitle || '').trim(),
             socialCaption: String(parsed.socialCaption || '').trim(),
             bgmMood: bgmDir && fs.existsSync(path.join(bgmDir, bgmFile)) ? bgmFile : '',
