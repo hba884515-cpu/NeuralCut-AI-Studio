@@ -82,10 +82,49 @@
 
   const VIDEO_TEMPLATES = [
     {
-      id: 'tpl_neural_short',
+      id: 'tpl_pip_expert_viral',
       category: 'short',
-      title: 'Neon Neural Reels 9:16',
-      desc: 'Tối ưu TikTok & Reels: màu Cool Tech, chuyển cảnh Glitch + Zoom, tách màu RGB Split nổi bật.',
+      title: 'Chuyên Gia PiP Cắt B-Roll 9:16',
+      desc: 'Đúng chuẩn TikTok viral: cảnh minh họa B-Roll full màn hình + khung diễn giả PiP góc phải & chữ Trắng-Vàng.',
+      previewImg: '/assets/tpl_pip_expert.jpg',
+      pipInsetImg: '/assets/tpl_podcast_studio.jpg',
+      pipLabel: 'LIVE PiP',
+      hotBadge: '🔥 HOT TREND',
+      hotBadgeClass: '',
+      directorMode: 'pip_expert',
+      logoEndCard: true,
+      calloutTop: 'BÍ MẬT ĐỂ KÊNH ĐẠT',
+      calloutGold: '1 TRIỆU VIEW / THÁNG',
+      gradient: 'linear-gradient(135deg, #0ea5e9 0%, #2563eb 100%)',
+      ratio: '9:16',
+      stylePreset: 'tiktok_viral',
+      effectPreset: 'commercial',
+      transitionStyle: 'whip_pan',
+      secondaryTransition: 'zoom',
+      videoEffect: 'sharpen',
+      titleAnim: 'pop_bounce',
+      stickerBadge: 'hot_trend',
+      subTheme: 'tiktok_gold',
+      hookText: 'Bí mật để kênh đạt 1 triệu view mỗi tháng',
+      watermarkText: '@NeuralCut.AI',
+      speed: 1.05,
+      contrast: 1.12,
+      saturation: 1.14
+    },
+    {
+      id: 'tpl_review_broll_cutaway',
+      category: 'short',
+      title: 'Review Công Nghệ + B-Roll Tự Động',
+      desc: 'Tự động cắt cảnh sản phẩm B-Roll chen giữa lời thoại, hiệu ứng Glitch + RGB Split cực bắt mắt.',
+      previewImg: '/assets/tpl_review_broll.jpg',
+      pipInsetImg: '/assets/tpl_ecom_studio.jpg',
+      pipLabel: 'B-ROLL',
+      hotBadge: '⚡ PRO DIRECTOR',
+      hotBadgeClass: 'pro',
+      directorMode: 'review_broll',
+      logoEndCard: true,
+      calloutTop: 'MỞ HỘP SIÊU PHẨM',
+      calloutGold: 'ĐÁNG NÂNG CẤP NHẤT',
       gradient: 'linear-gradient(135deg, #1d4ed8 0%, #7c3aed 60%, #00e5ff 100%)',
       ratio: '9:16',
       stylePreset: 'tiktok_viral',
@@ -96,59 +135,26 @@
       titleAnim: 'pop_bounce',
       stickerBadge: 'new_drop',
       subTheme: 'neon_cyan',
-      hookText: 'Bí mật AI dựng video trong 15 giây',
-      watermarkText: '@NeuralCut.AI',
+      hookText: 'Mở hộp siêu phẩm đáng nâng cấp nhất năm nay',
+      watermarkText: '@TechReview.AI',
       speed: 1.05,
       contrast: 1.10,
       saturation: 1.16
     },
     {
-      id: 'tpl_ai_cinema',
-      category: 'tech',
-      title: 'Film & Cinematic Showcase 16:9',
-      desc: 'Phong cách điện ảnh Film / Cinematic, chuyển cảnh Fade Dissolve + Light Leak cùng hạt Film Grain.',
-      gradient: 'linear-gradient(135deg, #0f172a 0%, #0f766e 55%, #f97316 100%)',
-      ratio: '16:9',
-      stylePreset: 'cinematic_tech',
-      effectPreset: 'cinematic',
-      transitionStyle: 'fade',
-      secondaryTransition: 'light_leak',
-      videoEffect: 'film_grain',
-      titleAnim: 'fade_smooth',
-      stickerBadge: 'none',
-      subTheme: 'classic_white',
-      hookText: 'Thế hệ Video Studio AI tiếp theo',
-      watermarkText: 'NEURALCUT LABS',
-      speed: 1.0,
-      contrast: 1.14,
-      saturation: 1.05
-    },
-    {
-      id: 'tpl_ecom_square',
-      category: 'business',
-      title: 'Commercial Sản Phẩm Viral 1:1',
-      desc: 'Quảng cáo sản phẩm chuẩn Commercial, chuyển cảnh Zoom + Match Cut, Speed Ramp năng động & Săn Deal.',
-      gradient: 'linear-gradient(135deg, #2563eb 0%, #a855f7 65%, #ec4899 100%)',
-      ratio: '1:1',
-      stylePreset: 'product_review',
-      effectPreset: 'commercial',
-      transitionStyle: 'zoom',
-      secondaryTransition: 'match_cut',
-      videoEffect: 'speed_ramp',
-      titleAnim: 'pop_bounce',
-      stickerBadge: 'sale_deal',
-      subTheme: 'tiktok_gold',
-      hookText: 'Top tính năng đáng nâng cấp nhất',
-      watermarkText: '@BrandStudio',
-      speed: 1.08,
-      contrast: 1.10,
-      saturation: 1.22
-    },
-    {
       id: 'tpl_trading_brief',
       category: 'short',
-      title: 'Bản Tin Tài Chính & Crypto 9:16',
-      desc: 'Nhịp cắt gọn Motion Blur + Whip Pan, màu Documentary chân thực và sắc nét Sharpen.',
+      title: 'Bản Tin Tài Chính & Vàng 9:16',
+      desc: 'Nhịp cắt gọn Motion Blur + Whip Pan, HUD biểu đồ tài chính sắc nét, thu hút nhà đầu tư ngay 3 giây đầu.',
+      previewImg: '/assets/tpl_trading_hud.jpg',
+      pipInsetImg: '/assets/tpl_pip_expert.jpg',
+      pipLabel: 'ANALYST',
+      hotBadge: '🔥 XU HƯỚNG #1',
+      hotBadgeClass: '',
+      directorMode: 'pip_expert',
+      logoEndCard: false,
+      calloutTop: 'BIẾN ĐỘNG GIÁ VÀNG',
+      calloutGold: 'VÙNG MUA QUAN TRỌNG',
       gradient: 'linear-gradient(135deg, #0284c7 0%, #4338ca 60%, #7c3aed 100%)',
       ratio: '9:16',
       stylePreset: 'tiktok_viral',
@@ -166,31 +172,49 @@
       saturation: 1.06
     },
     {
-      id: 'tpl_podcast_pro',
-      category: 'tech',
-      title: 'Vintage Nostalgic Storytelling',
-      desc: 'Màu Vintage hoài cổ, chuyển cảnh Light Leak + Slow Motion nhẹ nhàng dành cho vlog kể chuyện.',
-      gradient: 'linear-gradient(135deg, #78350f 0%, #a16207 65%, #1e293b 100%)',
-      ratio: '16:9',
-      stylePreset: 'podcast_news',
-      effectPreset: 'vintage',
-      transitionStyle: 'light_leak',
-      secondaryTransition: 'fade',
-      videoEffect: 'lens_flare',
-      titleAnim: 'fade_smooth',
-      stickerBadge: 'none',
-      subTheme: 'classic_white',
-      hookText: 'Góc nhìn chuyên gia về tự động hóa AI',
-      watermarkText: 'AI Story',
-      speed: 0.95,
-      contrast: 1.02,
-      saturation: 0.92
+      id: 'tpl_ecom_square',
+      category: 'business',
+      title: 'Săn Deal TikTok Shop Montage 9:16',
+      desc: 'Nhịp dựng Speed Ramp + Match Cut dồn dập, kết thúc bằng Logo End-Card chốt đơn chuyên nghiệp.',
+      previewImg: '/assets/tpl_ecom_studio.jpg',
+      pipInsetImg: '/assets/tpl_review_broll.jpg',
+      pipLabel: 'DEAL HOT',
+      hotBadge: '🚀 CHỐT ĐƠN',
+      hotBadgeClass: '',
+      directorMode: 'montage_fast',
+      logoEndCard: true,
+      calloutTop: 'FLASH SALE HÔM NAY',
+      calloutGold: 'GIẢM SỐC 50% CHÍNH HÃNG',
+      gradient: 'linear-gradient(135deg, #2563eb 0%, #a855f7 65%, #ec4899 100%)',
+      ratio: '9:16',
+      stylePreset: 'product_review',
+      effectPreset: 'commercial',
+      transitionStyle: 'zoom',
+      secondaryTransition: 'match_cut',
+      videoEffect: 'speed_ramp',
+      titleAnim: 'pop_bounce',
+      stickerBadge: 'sale_deal',
+      subTheme: 'tiktok_gold',
+      hookText: 'Top sản phẩm đang giảm sốc đáng mua nhất',
+      watermarkText: '@BrandStudio',
+      speed: 1.08,
+      contrast: 1.12,
+      saturation: 1.22
     },
     {
       id: 'tpl_mono_luxury',
       category: 'business',
-      title: 'Luxury Fashion Editorial 9:16',
-      desc: 'Phong cách Luxury cao cấp kết hợp ánh Glow Bloom, chuyển cảnh Circle Reveal cho thời trang & đồng hồ.',
+      title: 'Luxury Quiet Wealth Editorial 9:16',
+      desc: 'Tone trầm sang trọng kết hợp Glow Bloom + Circle Reveal dành riêng cho bất động sản, xe sang, đồng hồ.',
+      previewImg: '/assets/tpl_fashion_luxury.jpg',
+      pipInsetImg: '/assets/tpl_pip_expert.jpg',
+      pipLabel: 'VIP',
+      hotBadge: '👑 LUXURY',
+      hotBadgeClass: 'pro',
+      directorMode: 'review_broll',
+      logoEndCard: true,
+      calloutTop: 'PHONG CÁCH THƯỢNG LƯU',
+      calloutGold: 'ĐẲNG CẤP KHÁC BIỆT',
       gradient: 'linear-gradient(135deg, #0f172a 0%, #475569 55%, #eab308 100%)',
       ratio: '9:16',
       stylePreset: 'cinematic_tech',
@@ -205,6 +229,208 @@
       watermarkText: 'STUDIO EDITION',
       speed: 1.0,
       contrast: 1.16,
+      saturation: 0.96
+    },
+    {
+      id: 'tpl_podcast_pro',
+      category: 'tech',
+      title: 'Podcast Triệu View + Cutaway AI 9:16',
+      desc: 'Cắt khoảng lặng thông minh, tự nhấn mạnh câu nói đắt giá & chèn cảnh minh họa theo ngữ cảnh.',
+      previewImg: '/assets/tpl_podcast_studio.jpg',
+      pipInsetImg: '/assets/tpl_trading_hud.jpg',
+      pipLabel: 'QUOTE',
+      hotBadge: '🎙️ VIRAL PODCAST',
+      hotBadgeClass: 'pro',
+      directorMode: 'pip_expert',
+      logoEndCard: false,
+      calloutTop: 'TƯ DUY NGƯỜI DẪN ĐẦU',
+      calloutGold: 'ĐỪNG LÀM VIỆC THEO CẢM TÍNH',
+      gradient: 'linear-gradient(135deg, #0f172a 0%, #1d4ed8 65%, #06b6d4 100%)',
+      ratio: '9:16',
+      stylePreset: 'podcast_news',
+      effectPreset: 'cinematic',
+      transitionStyle: 'fade',
+      secondaryTransition: 'zoom',
+      videoEffect: 'sharpen',
+      titleAnim: 'slide_up',
+      stickerBadge: 'none',
+      subTheme: 'tiktok_gold',
+      hookText: 'Góc nhìn chuyên gia về tự động hóa AI',
+      watermarkText: '@MindsetLab',
+      speed: 1.0,
+      contrast: 1.10,
+      saturation: 1.04
+    },
+    {
+      id: 'tpl_ai_cinema',
+      category: 'tech',
+      title: 'Film & Cinematic Showcase 16:9',
+      desc: 'Phong cách điện ảnh Kodak Film, chuyển cảnh Fade Dissolve + Light Leak cùng hạt Film Grain nghệ thuật.',
+      previewImg: '/assets/tpl_cinema_story.jpg',
+      hotBadge: '🎬 CINEMA 4K',
+      hotBadgeClass: 'pro',
+      directorMode: 'review_broll',
+      logoEndCard: true,
+      calloutTop: 'THẾ HỆ STUDIO AI',
+      calloutGold: 'CÔNG NGHỆ ĐIỆN ẢNH MỚI',
+      gradient: 'linear-gradient(135deg, #0f172a 0%, #0f766e 55%, #f97316 100%)',
+      ratio: '16:9',
+      stylePreset: 'cinematic_tech',
+      effectPreset: 'cinematic',
+      transitionStyle: 'fade',
+      secondaryTransition: 'light_leak',
+      videoEffect: 'film_grain',
+      titleAnim: 'fade_smooth',
+      stickerBadge: 'none',
+      subTheme: 'classic_white',
+      hookText: 'Thế hệ Video Studio AI tiếp theo',
+      watermarkText: 'NEURALCUT LABS',
+      speed: 1.0,
+      contrast: 1.14,
+      saturation: 1.05
+    },
+    {
+      id: 'tpl_culinary_warm',
+      category: 'short',
+      title: 'Ẩm Thực & Lifestyle Ấm Áp 9:16',
+      desc: 'Color Warm Film tôn màu món ăn hấp dẫn, cắt nhịp Whip Pan + Slow Motion mượt mà, cực hút view FoodTok.',
+      previewImg: '/assets/tpl_culinary_warm.jpg',
+      hotBadge: '🍜 FOODTOK HIT',
+      hotBadgeClass: '',
+      directorMode: 'montage_fast',
+      logoEndCard: false,
+      calloutTop: 'QUÁN NGON NỨC TIẾNG',
+      calloutGold: 'NHẤT ĐỊNH PHẢI THỬ',
+      gradient: 'linear-gradient(135deg, #78350f 0%, #d97706 65%, #1e293b 100%)',
+      ratio: '9:16',
+      stylePreset: 'product_review',
+      effectPreset: 'warm',
+      transitionStyle: 'whip_pan',
+      secondaryTransition: 'light_leak',
+      videoEffect: 'glow_bloom',
+      titleAnim: 'pop_bounce',
+      stickerBadge: 'hot_trend',
+      subTheme: 'tiktok_gold',
+      hookText: 'Trải nghiệm ẩm thực chuẩn vị gây nghiện',
+      watermarkText: '@Foodie.VN',
+      speed: 1.04,
+      contrast: 1.08,
+      saturation: 1.24
+    },
+    {
+      id: 'tpl_speed_montage_capcut',
+      category: 'short',
+      title: 'CapCut Giật Nhạc Speed Ramp 9:16',
+      desc: 'Bắt beat âm nhạc tự động, zoom giật theo nhịp trống kết hợp Flash + Motion Blur cực cháy trên Reels.',
+      previewImg: '/assets/tpl_ecom_studio.jpg',
+      hotBadge: '⚡ TREND GIẬT BEAT',
+      hotBadgeClass: '',
+      directorMode: 'montage_fast',
+      logoEndCard: true,
+      calloutTop: 'BIẾN HÌNH TRONG 3 GIÂY',
+      calloutGold: 'NHỊP BEAT CỰC CHÁY',
+      gradient: 'linear-gradient(135deg, #db2777 0%, #7c3aed 60%, #06b6d4 100%)',
+      ratio: '9:16',
+      stylePreset: 'tiktok_viral',
+      effectPreset: 'cool',
+      transitionStyle: 'white_flash',
+      secondaryTransition: 'zoom',
+      videoEffect: 'speed_ramp',
+      titleAnim: 'pop_bounce',
+      stickerBadge: 'new_drop',
+      subTheme: 'neon_cyan',
+      hookText: 'Biến hình cực mượt theo từng nhịp beat',
+      watermarkText: '@BeatCut.AI',
+      speed: 1.12,
+      contrast: 1.14,
+      saturation: 1.20
+    },
+    {
+      id: 'tpl_news_split_16_9',
+      category: 'tech',
+      title: 'Breaking Tech & AI News 16:9',
+      desc: 'Bản tin YouTube công nghệ: HUD phân tích tin tức + khung chuyên gia + phụ đề rõ nét tốc độ cao.',
+      previewImg: '/assets/tpl_trading_hud.jpg',
+      pipInsetImg: '/assets/tpl_review_broll.jpg',
+      pipLabel: 'DEMO',
+      hotBadge: '📡 YOUTUBE PRO',
+      hotBadgeClass: 'pro',
+      directorMode: 'review_broll',
+      logoEndCard: true,
+      calloutTop: 'CẬP NHẬT CÔNG NGHỆ',
+      calloutGold: 'BƯỚC NGOẶT AI 2026',
+      gradient: 'linear-gradient(135deg, #0284c7 0%, #0f172a 100%)',
+      ratio: '16:9',
+      stylePreset: 'podcast_news',
+      effectPreset: 'cool',
+      transitionStyle: 'wipe_slide',
+      secondaryTransition: 'glitch',
+      videoEffect: 'sharpen',
+      titleAnim: 'slide_up',
+      stickerBadge: 'rec_dot',
+      subTheme: 'neon_cyan',
+      hookText: 'Toàn cảnh công nghệ mới thay đổi cuộc chơi',
+      watermarkText: 'TECH INSIGHT',
+      speed: 1.0,
+      contrast: 1.12,
+      saturation: 1.08
+    },
+    {
+      id: 'tpl_brand_lookbook_1_1',
+      category: 'business',
+      title: 'Lookbook Thời Trang Vuông 1:1',
+      desc: 'Khung 1:1 chuẩn Facebook/Instagram Ads, màu Vintage Film + Light Leak tôn trọn chất liệu sản phẩm.',
+      previewImg: '/assets/tpl_fashion_luxury.jpg',
+      hotBadge: '🛍️ ADS HIGH CTR',
+      hotBadgeClass: '',
+      directorMode: 'montage_fast',
+      logoEndCard: true,
+      calloutTop: 'BỘ SƯU TẬP GIỚI HẠN',
+      calloutGold: 'ƯU ĐÃI ĐỘC QUYỀN',
+      gradient: 'linear-gradient(135deg, #1e293b 0%, #b45309 100%)',
+      ratio: '1:1',
+      stylePreset: 'product_review',
+      effectPreset: 'luxury',
+      transitionStyle: 'light_leak',
+      secondaryTransition: 'fade',
+      videoEffect: 'film_grain',
+      titleAnim: 'fade_smooth',
+      stickerBadge: 'best_seller',
+      subTheme: 'classic_white',
+      hookText: 'Bộ sưu tập mới nhất — Số lượng giới hạn',
+      watermarkText: '@LuxuryAtelier',
+      speed: 1.0,
+      contrast: 1.14,
+      saturation: 1.02
+    },
+    {
+      id: 'tpl_story_documentary',
+      category: 'tech',
+      title: 'Kể Chuyện Truyền Cảm Hứng 9:16',
+      desc: 'Nhịp kể chậm rãi sâu lắng với màu Vintage Film, Light Leak chuyển cảnh & B-Roll minh họa cảm xúc.',
+      previewImg: '/assets/tpl_cinema_story.jpg',
+      pipInsetImg: '/assets/tpl_podcast_studio.jpg',
+      pipLabel: 'STORY',
+      hotBadge: '✨ STORYTELLING',
+      hotBadgeClass: 'pro',
+      directorMode: 'review_broll',
+      logoEndCard: false,
+      calloutTop: 'CÂU CHUYỆN ÍT NGƯỜI BIẾT',
+      calloutGold: 'BÀI HỌC TRIỆU ĐÔ',
+      gradient: 'linear-gradient(135deg, #334155 0%, #0f172a 100%)',
+      ratio: '9:16',
+      stylePreset: 'podcast_news',
+      effectPreset: 'vintage',
+      transitionStyle: 'light_leak',
+      secondaryTransition: 'fade',
+      videoEffect: 'lens_flare',
+      titleAnim: 'fade_smooth',
+      stickerBadge: 'none',
+      subTheme: 'classic_white',
+      hookText: 'Bài học thay đổi tư duy mà bạn cần nghe hôm nay',
+      watermarkText: '@DeepStory',
+      speed: 0.96,
+      contrast: 1.06,
       saturation: 0.95
     }
   ];
@@ -1431,30 +1657,73 @@
     if (tpl.videoEffect !== undefined) state.editor.videoEffect = tpl.videoEffect;
     if (tpl.titleAnim !== undefined) state.editor.titleAnim = tpl.titleAnim;
     if (tpl.stickerBadge !== undefined) state.editor.stickerBadge = tpl.stickerBadge;
+    state.editor.directorMode = tpl.directorMode || 'auto';
+    state.editor.enableDirector = true;
     state.editor.subTheme = tpl.subTheme;
     state.editor.hookText = tpl.hookText;
     state.editor.watermarkText = tpl.watermarkText;
     state.editor.speed = tpl.speed;
     state.editor.contrast = tpl.contrast;
     state.editor.saturation = tpl.saturation;
+
+    state.brain.directorMode = tpl.directorMode || 'auto';
+    if ($('brainDirectorMode')) $('brainDirectorMode').value = state.brain.directorMode;
+    if ($('brainEnableLogoCard') && tpl.logoEndCard !== undefined) {
+      $('brainEnableLogoCard').checked = Boolean(tpl.logoEndCard);
+    }
     syncEditorControlsFromState();
   }
 
   function renderTemplates(category = 'all') {
     const grid = $('templatesGrid');
     if (!grid) return;
+    const directorLabels = {
+      pip_expert: '🪟 PiP Chuyên Gia',
+      review_broll: '🎥 B-Roll Cutaway',
+      montage_fast: '⚡ Montage Nhanh',
+      auto: '🧠 Auto Director'
+    };
     const list = VIDEO_TEMPLATES.filter((t) => category === 'all' || t.category === category);
     grid.innerHTML = list
-      .map(
-        (t) => `
+      .map((t) => {
+        const bgStyle = t.previewImg ? '#02050d' : t.gradient;
+        const imgTag = t.previewImg
+          ? `<img class="tpl-bg-img" src="${escapeHtml(t.previewImg)}" loading="lazy" alt="${escapeHtml(t.title)}" />`
+          : '';
+        const pipHtml = t.pipInsetImg
+          ? `<div class="tpl-pip-inset">
+              <img src="${escapeHtml(t.pipInsetImg)}" loading="lazy" alt="${escapeHtml(t.pipLabel || 'PiP')}" />
+              <div class="tpl-pip-label">${escapeHtml(t.pipLabel || 'PiP')}</div>
+            </div>`
+          : '';
+        const hotClass = t.hotBadgeClass ? ` ${t.hotBadgeClass}` : '';
+        const hotTag = t.hotBadge
+          ? `<span class="tpl-hot-tag${hotClass}">${escapeHtml(t.hotBadge)}</span>`
+          : `<span class="badge" style="background:rgba(255,255,255,0.2); color:#fff;">${escapeHtml(t.effectPreset)}</span>`;
+        const dirText = directorLabels[t.directorMode || 'auto'] || directorLabels.auto;
+        return `
       <div class="glass-card template-card">
-        <div class="template-preview" style="background:${t.gradient}">
-          <div style="display:flex; justify-content:space-between; align-items:center;">
-            <span class="badge" style="background:rgba(0,0,0,0.45); color:#fff;">${t.ratio}</span>
-            <span class="badge" style="background:rgba(255,255,255,0.2); color:#fff;">${t.effectPreset}</span>
+        <div class="template-preview" style="background:${bgStyle}">
+          ${imgTag}
+          <div class="tpl-scrim"></div>
+          <div class="tpl-top-row">
+            <span class="badge" style="background:rgba(2,5,13,0.78); border:1px solid rgba(56,189,248,0.4); color:#fff;">${escapeHtml(t.ratio)}</span>
+            ${hotTag}
           </div>
-          <div style="background:rgba(2,6,23,0.65); padding:8px 10px; border-radius:8px; font-size:12px; font-weight:700;">
-            ${escapeHtml(t.hookText)}
+          <div class="tpl-mid-row">
+            ${pipHtml}
+          </div>
+          <div class="tpl-bot-row">
+            <div class="tpl-callout-box">
+              ${t.calloutTop ? `<div class="tpl-callout-white">${escapeHtml(t.calloutTop)}</div>` : ''}
+              <div class="tpl-callout-gold">${escapeHtml(t.calloutGold || t.hookText)}</div>
+            </div>
+            <div class="tpl-fx-strip">
+              <span class="tpl-fx-pill">${escapeHtml(dirText)}</span>
+              <span class="tpl-fx-pill">🎞️ ${escapeHtml(t.transitionStyle)}</span>
+              <span class="tpl-fx-pill">✨ ${escapeHtml(t.videoEffect)}</span>
+              ${t.logoEndCard ? '<span class="tpl-fx-pill">🏷️ End-Card</span>' : ''}
+            </div>
           </div>
         </div>
         <div>
@@ -1465,8 +1734,8 @@
           <button class="btn btn-primary btn-sm" style="flex:1;" data-apply-template="${escapeHtml(t.id)}">🎛️ Nạp Editor</button>
           <button class="btn btn-neon btn-sm" style="flex:1;" data-brain-template="${escapeHtml(t.id)}">🧠 Bộ Não AI</button>
         </div>
-      </div>`
-      )
+      </div>`;
+      })
       .join('');
 
     grid.querySelectorAll('[data-apply-template]').forEach((btn) => {
