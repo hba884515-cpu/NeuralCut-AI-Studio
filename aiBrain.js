@@ -637,7 +637,7 @@ async function measureAndPlanWithBrain({ inputPath, workDir, bgmDir = '', direct
             schema
           }
         }),
-        new Promise((_, rej) => setTimeout(() => rej(new Error('GEMINI_BRAIN_TIMEOUT')), 18000))
+        new Promise((_, rej) => setTimeout(() => rej(new Error('GEMINI_BRAIN_TIMEOUT')), 28000))
       ]);
       const parsed = parseJsonLoose(interaction && interaction.output_text);
       if (parsed && parsed.category) {

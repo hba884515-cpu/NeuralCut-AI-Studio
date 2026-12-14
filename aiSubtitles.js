@@ -101,22 +101,25 @@ async function transcribeAudioWithGemini(mp3Path, opts = {}) {
     required: ['segments', 'hookTitle', 'socialCaption']
   };
 
-  const models = ['gemini-4-hydrogen', 'gemini-3.5-flash-lite'];
+  const models = ['gemini-3.5-flash-lite'];
   let lastErr = null;
   for (const model of models) {
     try {
-      const interaction = await ai.interactions.create({
-        model,
-        input: [
-          { type: 'text', text: prompt },
-          audioBlock
-        ],
-        response_format: {
-          type: 'text',
-          mime_type: 'application/json',
-          schema
-        }
-      });
+      const interaction = await Promise.race([
+        ai.interactions.create({
+          model,
+          input: [
+            { type: 'text', text: prompt },
+            audioBlock
+          ],
+          response_format: {
+            type: 'text',
+            mime_type: 'application/json',
+            schema
+          }
+        }),
+        new Promise((_, rej) => setTimeout(() => rej(new Error('GEMINI_SUB_TIMEOUT')), 25000))
+      ]);
       const raw = interaction && interaction.output_text;
       if (!raw) continue;
       const parsed = parseJsonLoose(raw);
