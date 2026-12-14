@@ -2550,6 +2550,13 @@ body:not(.auth-locked) .auth-gate {
   box-shadow: 0 4px 14px rgba(0, 0, 0, 0.4);
 }
 
+#brainActionHeadline {
+  max-width: 100%;
+  overflow-wrap: anywhere;
+  max-height: 92px;
+  overflow-y: auto;
+}
+
 /* Responsive Breakpoints */
 @media (max-width: 1180px) {
   .auth-gate-shell,

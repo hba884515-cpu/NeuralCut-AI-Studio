@@ -4,12 +4,31 @@ const { execFile } = require('child_process');
 const { ffmpegPath, probeVideo, detectKeepSegments, extractAudioMp3 } = require('./mediaProbe');
 const { transcribeAudioWithGemini, buildSegmentsFromText, buildAssSubtitleFile } = require('./aiSubtitles');
 
-function runFfmpeg(args, cwd, timeoutMs = 300000) {
+const IS_CLOUD = Boolean(process.env.RENDER || process.env.RAILWAY_ENVIRONMENT || process.env.DYNO);
+
+function formatFfmpegError(err, stderr) {
+  if (err && (err.killed || err.signal === 'SIGTERM' || err.signal === 'SIGKILL')) {
+    return err.signal === 'SIGKILL'
+      ? 'Máy chủ cloud hết RAM khi dựng video này — hãy giữ Chế độ tăng tốc hoặc dùng video ngắn hơn (< 90 giây).'
+      : 'Render vượt quá thời gian xử lý — hãy bật Chế độ tăng tốc hoặc chia clip ngắn hơn.';
+  }
+  const cleanLines = String(stderr || '')
+    .split(/[\r\n]+/)
+    .map((l) => l.trim())
+    .filter((l) => l && !/^frame=\s*\d+/i.test(l) && !/^size=\s*\d+/i.test(l));
+  const msg = cleanLines.slice(-6).join(' | ') || (err && err.message) || 'Lỗi FFmpeg không xác định';
+  return msg.slice(0, 260);
+}
+
+function runFfmpeg(args, cwd, timeoutMs = 12 * 60 * 1000) {
+  const finalArgs = args.includes('-loglevel')
+    ? args
+    : ['-hide_banner', '-nostats', '-loglevel', 'error', ...args];
   return new Promise((resolve, reject) => {
-    execFile(ffmpegPath, args, { cwd, maxBuffer: 25 * 1024 * 1024, timeout: timeoutMs }, (err, stdout, stderr) => {
+    execFile(ffmpegPath, finalArgs, { cwd, maxBuffer: 10 * 1024 * 1024, timeout: timeoutMs }, (err, stdout, stderr) => {
       if (err) {
         err.stderr = stderr;
-        return reject(new Error(stderr ? stderr.split(/\r?\n/).slice(-8).join('\n') : err.message));
+        return reject(new Error(formatFfmpegError(err, stderr)));
       }
       resolve({ stdout: stdout || '', stderr: stderr || '' });
     });
@@ -17,13 +36,14 @@ function runFfmpeg(args, cwd, timeoutMs = 300000) {
 }
 
 function resolveTargetDimensions(ratio, origW, origH, fastPreset = false) {
-  const scaleFactor = fastPreset ? 0.6667 : 1;
+  const scaleFactor = fastPreset ? (IS_CLOUD ? 0.5 : 0.6667) : (IS_CLOUD ? 0.6667 : 1);
   const even = n => Math.max(2, Math.round(n / 2) * 2);
   if (ratio === '9:16') return { width: even(1080 * scaleFactor), height: even(1920 * scaleFactor) };
   if (ratio === '16:9') return { width: even(1920 * scaleFactor), height: even(1080 * scaleFactor) };
   if (ratio === '1:1') return { width: even(1080 * scaleFactor), height: even(1080 * scaleFactor) };
-  const w = fastPreset && origW > 1280 ? Math.round(origW * (1280 / origW)) : origW;
-  const h = fastPreset && origW > 1280 ? Math.round(origH * (1280 / origW)) : origH;
+  const maxW = IS_CLOUD ? 720 : 1280;
+  const w = (fastPreset || IS_CLOUD) && origW > maxW ? maxW : origW;
+  const h = (fastPreset || IS_CLOUD) && origW > maxW ? Math.round(origH * (maxW / origW)) : origH;
   return { width: even(w), height: even(h) };
 }
 
@@ -116,7 +136,7 @@ async function prepareSyncedClip({
       if (e - s >= 0.22) clipped.push({ start: +s.toFixed(3), end: +e.toFixed(3) });
     }
     if (clipped.length > 0) {
-      keepSegments = capKeepSegments(clipped, 24);
+      keepSegments = capKeepSegments(clipped, IS_CLOUD ? 6 : 24);
       const keptSum = keepSegments.reduce((acc, s) => acc + (s.end - s.start), 0);
       silenceInfo = {
         silenceCount: detected.silenceCount,
@@ -125,11 +145,11 @@ async function prepareSyncedClip({
     }
   }
 
-  // Split continuous clips into 3 rhythmic scenes when transitions or speed_ramp are active
+  // Split continuous clips into 3 rhythmic scenes when transitions or speed_ramp are active (cap at <=60s on cloud free)
   if ((autoSceneBeat && primaryTrans) || videoEffect === 'speed_ramp') {
     if (keepSegments.length === 1) {
       const span = keepSegments[0].end - keepSegments[0].start;
-      if (span >= 4.5) {
+      if (span >= 4.5 && (!IS_CLOUD || span <= 60 || videoEffect === 'speed_ramp')) {
         const s0 = keepSegments[0].start;
         const chunk = span / 3;
         keepSegments = [
@@ -174,13 +194,14 @@ async function prepareSyncedClip({
   const parts = [];
   const concatInputs = [];
   const hasA = probe.hasAudio;
+  const xfadeFps = IS_CLOUD ? 24 : 30;
 
   keepSegments.forEach((seg, idx) => {
     const vTag = `v${idx}`;
     const aTag = `a${idx}`;
     const sp = segSpeeds[idx];
     const speedV = Math.abs(sp - 1.0) >= 0.01 ? `,setpts=PTS/${sp.toFixed(3)}` : '';
-    const fpsNorm = canXfade ? ',fps=30,format=yuv420p' : '';
+    const fpsNorm = canXfade ? `,fps=${xfadeFps},format=yuv420p` : '';
     parts.push(`[0:v]trim=start=${seg.start}:end=${seg.end},setpts=PTS-STARTPTS${speedV}${fpsNorm}[${vTag}]`);
     concatInputs.push(`[${vTag}]`);
     if (hasA) {
@@ -232,7 +253,9 @@ async function prepareSyncedClip({
   } else {
     args.push('-an');
   }
-  args.push('-c:v', 'libx264', '-preset', 'ultrafast', '-crf', '18', '-pix_fmt', 'yuv420p', prepPath);
+  args.push('-c:v', 'libx264', '-preset', 'ultrafast', '-crf', IS_CLOUD ? '23' : '18', '-pix_fmt', 'yuv420p');
+  if (IS_CLOUD) args.push('-threads', '2');
+  args.push(prepPath);
 
   await runFfmpeg(args, workDir);
   const clipProbe = await probeVideo(prepPath);
@@ -265,10 +288,12 @@ function buildColorGradingChain(effectPreset, baseContrast, baseBright, baseSat,
 }
 
 function appendVideoEffectStage(vFilters, videoEffect, W, H) {
+  const bw = Math.max(2, Math.floor(W / 8) * 2);
+  const bh = Math.max(2, Math.floor(H / 8) * 2);
   if (videoEffect === 'glow_bloom') {
     vFilters.push(
       '[vcolor]split=2[vfx_a][vfx_b]',
-      '[vfx_b]gblur=sigma=12,eq=brightness=0.07:contrast=1.22[vfx_gl]',
+      `[vfx_b]scale=${bw}:${bh}:flags=fast_bilinear,gblur=sigma=5,eq=brightness=0.07:contrast=1.22,scale=${W}:${H}:flags=fast_bilinear[vfx_gl]`,
       '[vfx_a][vfx_gl]blend=all_mode=screen:all_opacity=0.28[vfx]'
     );
     return;
@@ -278,7 +303,7 @@ function appendVideoEffectStage(vFilters, videoEffect, W, H) {
     const fh = Math.max(2, Math.floor(H / 2));
     vFilters.push(
       '[vcolor]split=2[vfx_a][vfx_b]',
-      `[vfx_b]crop=${fw}:${fh}:0:0,eq=brightness=0.28:saturation=1.45,colorbalance=rh=0.12:gh=0.06:bh=-0.05,gblur=sigma=26,scale=${W}:${H}:flags=bilinear[vfx_fl]`,
+      `[vfx_b]crop=${fw}:${fh}:0:0,scale=${bw}:${bh}:flags=fast_bilinear,eq=brightness=0.28:saturation=1.45,colorbalance=rh=0.12:gh=0.06:bh=-0.05,gblur=sigma=8,scale=${W}:${H}:flags=fast_bilinear[vfx_fl]`,
       '[vfx_a][vfx_fl]blend=all_mode=screen:all_opacity=0.24[vfx]'
     );
     return;
@@ -287,7 +312,7 @@ function appendVideoEffectStage(vFilters, videoEffect, W, H) {
     const rh = Math.max(2, Math.floor(H / 3));
     vFilters.push(
       '[vcolor]split=2[vfx_a][vfx_b]',
-      `[vfx_b]crop=${W}:${rh}:0:0,eq=brightness=0.22:contrast=1.2,colorbalance=bh=0.10:rh=0.05,gblur=sigma=24,scale=${W}:${H}:flags=bilinear[vfx_lr]`,
+      `[vfx_b]crop=${W}:${rh}:0:0,scale=${bw}:${bh}:flags=fast_bilinear,eq=brightness=0.22:contrast=1.2,colorbalance=bh=0.10:rh=0.05,gblur=sigma=7,scale=${W}:${H}:flags=fast_bilinear[vfx_lr]`,
       '[vfx_a][vfx_lr]blend=all_mode=screen:all_opacity=0.22,unsharp=5:5:0.7[vfx]'
     );
     return;
@@ -499,10 +524,11 @@ async function runAutoEditJob(options = {}, onProgress = () => {}) {
   const colorFilter = buildColorGradingChain(effectPreset, baseContrast, baseBright, baseSat, vignette);
 
   const safeFps = Math.max(15, Math.min(60, Math.round(clipProbe.fps || 30)));
+  const allowZoompan = !IS_CLOUD && clipProbe.durationSec <= 45;
   let motionFilter = '';
-  if (motionStyle === 'pulse_zoom') {
+  if (allowZoompan && motionStyle === 'pulse_zoom') {
     motionFilter = `,fps=${safeFps},zoompan=z='1.04+0.04*sin(on/20)':x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':d=1:s=${W}x${H}:fps=${safeFps}`;
-  } else if (motionStyle === 'smooth_ken_burns') {
+  } else if (allowZoompan && motionStyle === 'smooth_ken_burns') {
     motionFilter = `,fps=${safeFps},zoompan=z='min(1.12,1+0.0012*on)':x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':d=1:s=${W}x${H}:fps=${safeFps}`;
   }
 
@@ -511,15 +537,18 @@ async function runAutoEditJob(options = {}, onProgress = () => {}) {
   else if (backdropTheme === 'warm_luxury') bgThemeFilter = 'eq=brightness=-0.08,colorbalance=rs=0.08:gs=0.03:bs=-0.05';
   else if (backdropTheme === 'dark_clean') bgThemeFilter = 'eq=brightness=-0.18';
 
+  const bgW = Math.max(16, Math.floor(W / 16) * 2);
+  const bgH = Math.max(16, Math.floor(H / 16) * 2);
+
   if (ratio === 'keep') {
-    vFilters.push(`[0:v]scale=${W}:${H}:flags=lanczos${colorFilter}${motionFilter},format=yuv420p[vcolor]`);
+    vFilters.push(`[0:v]scale=${W}:${H}:flags=fast_bilinear${colorFilter}${motionFilter},format=yuv420p[vcolor]`);
   } else if (frameStyle === 'crop_fill') {
-    vFilters.push(`[0:v]scale=${W}:${H}:force_original_aspect_ratio=increase,crop=${W}:${H}${colorFilter}${motionFilter},format=yuv420p[vcolor]`);
+    vFilters.push(`[0:v]scale=${W}:${H}:force_original_aspect_ratio=increase:flags=fast_bilinear,crop=${W}:${H}${colorFilter}${motionFilter},format=yuv420p[vcolor]`);
   } else {
     vFilters.push(
       `[0:v]split=2[bgsrc][fgsrc]`,
-      `[bgsrc]scale=${W}:${H}:force_original_aspect_ratio=increase,crop=${W}:${H},boxblur=20:2,${bgThemeFilter}[bg]`,
-      `[fgsrc]scale=${W}:${H}:force_original_aspect_ratio=decrease${colorFilter}[fg]`,
+      `[bgsrc]scale=${bgW}:${bgH}:force_original_aspect_ratio=increase:flags=fast_bilinear,crop=${bgW}:${bgH},boxblur=3:1,${bgThemeFilter},scale=${W}:${H}:flags=fast_bilinear[bg]`,
+      `[fgsrc]scale=${W}:${H}:force_original_aspect_ratio=decrease:flags=fast_bilinear${colorFilter}[fg]`,
       `[bg][fg]overlay=(W-w)/2:(H-h)/2${motionFilter},format=yuv420p[vcolor]`
     );
   }
@@ -578,18 +607,19 @@ async function runAutoEditJob(options = {}, onProgress = () => {}) {
 
   args.push('-filter_complex_script', finalFilterPath, '-map', '[vout]');
   if (audioLabels.length > 0) {
-    args.push('-map', '[aout]', '-c:a', 'aac', '-b:a', '160k');
+    args.push('-map', '[aout]', '-c:a', 'aac', '-b:a', IS_CLOUD ? '128k' : '160k');
   } else {
     args.push('-an');
   }
 
   args.push(
     '-c:v', 'libx264',
-    '-preset', fastPreset ? 'veryfast' : 'medium',
-    '-crf', fastPreset ? '22' : '19',
-    '-movflags', '+faststart',
-    outputPath
+    '-preset', (IS_CLOUD || fastPreset) ? 'ultrafast' : 'medium',
+    '-crf', IS_CLOUD ? '24' : (fastPreset ? '22' : '19'),
+    '-movflags', '+faststart'
   );
+  if (IS_CLOUD) args.push('-threads', '2');
+  args.push(outputPath);
 
   await runFfmpeg(args, workDir);
   const outProbe = await probeVideo(outputPath);

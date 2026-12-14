@@ -2529,7 +2529,9 @@
         }
         if (job.brainPhase) setBrainPhase(job.brainPhase, job.status === 'running');
         if (job.logs?.length) renderBrainLogs(job.logs);
-        if (job.progressText) $('brainActionHeadline').textContent = job.progressText;
+        if (job.progressText && job.status !== 'error') {
+          $('brainActionHeadline').textContent = String(job.progressText).slice(0, 150);
+        }
 
         if (job.status === 'done') {
           setBrainPhase('done', false);
@@ -2564,8 +2566,10 @@
       }
     } catch (err) {
       setBrainPhase('', false);
+      const shortMsg = String(err.message || 'Bộ Não AI gặp lỗi').replace(/\s+/g, ' ').slice(0, 160);
       $('brainStatusBadge').textContent = 'Lỗi xử lý';
-      showToast(`Bộ Não AI lỗi: ${err.message}`);
+      $('brainActionHeadline').textContent = `❌ ${shortMsg}`;
+      showToast(`Bộ Não AI lỗi: ${shortMsg}`);
     } finally {
       $('btnBrainMeasureOnly').disabled = false;
       $('btnBrainExecute').disabled = false;

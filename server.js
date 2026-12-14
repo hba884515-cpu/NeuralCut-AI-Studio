@@ -654,9 +654,10 @@ const server = http.createServer(async (req, res) => {
           usedBgm: bgmPath ? path.basename(bgmPath) : ''
         };
       })().catch(err => {
+        const cleanErr = String(err && err.message ? err.message : 'Lỗi Bộ Não AI tự hành').replace(/\s+/g, ' ').trim().slice(0, 240);
         jobState.status = 'error';
-        jobState.error = err && err.message ? err.message : 'Lỗi Bộ Não AI tự hành';
-        pushLog(`❌ Lỗi: ${jobState.error}`);
+        jobState.error = cleanErr;
+        pushLog(`❌ Lỗi: ${cleanErr}`);
       }).finally(() => {
         try { fs.rmSync(jobWorkDir, { recursive: true, force: true }); } catch (_) {}
       });
@@ -767,9 +768,10 @@ const server = http.createServer(async (req, res) => {
           aiWarning: resData.aiWarning
         };
       })().catch(err => {
+        const cleanErr = String(err && err.message ? err.message : 'Lỗi render video').replace(/\s+/g, ' ').trim().slice(0, 240);
         jobState.status = 'error';
-        jobState.error = err && err.message ? err.message : 'Lỗi render video';
-        pushLog(`❌ Lỗi: ${jobState.error}`);
+        jobState.error = cleanErr;
+        pushLog(`❌ Lỗi: ${cleanErr}`);
       }).finally(() => {
         try { fs.rmSync(jobWorkDir, { recursive: true, force: true }); } catch (_) {}
       });
