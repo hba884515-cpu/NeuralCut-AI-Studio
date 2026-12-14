@@ -1373,12 +1373,14 @@
   }
 
   async function pollJobUntilDone(jobId) {
-    let pct = 24;
     while (true) {
-      await new Promise((r) => setTimeout(r, 1200));
+      await new Promise((r) => setTimeout(r, 1100));
       const { job } = await api(`/api/jobs/${encodeURIComponent(jobId)}`);
-      pct = Math.min(92, pct + 8);
+      const pct = typeof job.progressPct === 'number' ? job.progressPct : 10;
+      const elapsed = Number(job.elapsedSec) || 0;
+      const etaLabel = job.etaSec > 0 ? ` • Còn ~${formatEtaLabel(job.etaSec)}` : '';
       $('renderProgressBar').style.width = `${pct}%`;
+      $('renderPercentLabel').textContent = `${pct}% (${formatEtaLabel(elapsed)}${etaLabel})`;
       $('renderStatusText').textContent = job.progressText || 'Đang xử lý video...';
       if (job.logs?.length) {
         $('renderLogTail').textContent = job.logs[job.logs.length - 1];
@@ -1388,7 +1390,7 @@
         const outName = job.result?.outputName || job.result?.outputFile || job.outputName;
         const outUrl = job.result?.outputUrl || `/outputs/${encodeURIComponent(outName)}`;
         $('renderProgressBar').style.width = '100%';
-        $('renderPercentLabel').textContent = 'Hoàn tất 100%';
+        $('renderPercentLabel').textContent = `Hoàn tất 100% (${formatEtaLabel(elapsed)})`;
         $('renderStatusText').textContent = `✅ Đã render xong: ${outName}`;
         if ($('btnEditorQuickDownload')) {
           $('btnEditorQuickDownload').href = `${outUrl}?download=1`;
@@ -2714,6 +2716,14 @@
     }
   }
 
+  function formatEtaLabel(sec) {
+    const s = Math.max(0, Math.round(Number(sec) || 0));
+    if (s < 60) return `${s}s`;
+    const m = Math.floor(s / 60);
+    const rem = s % 60;
+    return rem > 0 ? `${m}p ${rem}s` : `${m}p`;
+  }
+
   async function startBrainAutopilot() {
     const target = $('brainMediaSelect')?.value || state.selectedInput;
     if (!target) {
@@ -2730,7 +2740,11 @@
       $('brainPreviewPlayer').style.display = 'none';
     }
     if ($('brainPreviewEmpty')) $('brainPreviewEmpty').style.display = 'flex';
-    $('brainStatusBadge').textContent = 'Đạo Diễn AI đang dựng...';
+    if ($('brainProgressWrap')) $('brainProgressWrap').style.display = 'flex';
+    if ($('brainProgressBar')) $('brainProgressBar').style.width = '5%';
+    if ($('brainProgressPct')) $('brainProgressPct').textContent = '5%';
+    if ($('brainEtaText')) $('brainEtaText').textContent = 'Đã chạy 0s • Đang khởi tạo & ước tính thời gian...';
+    $('brainStatusBadge').textContent = 'Đang dựng (5%)';
     $('brainActionHeadline').textContent = '🧠 Đạo Diễn AI đang tạo B-Roll, Punch-In, SFX & dựng video...';
     setBrainPhase('vision', true);
     launchVideoPacketToBrain(target);
@@ -2771,8 +2785,21 @@
           $('brainActionHeadline').textContent = String(job.progressText).slice(0, 150);
         }
 
+        const pct = typeof job.progressPct === 'number' ? job.progressPct : 10;
+        const elapsed = Number(job.elapsedSec) || 0;
+        const etaStr = job.etaSec > 0 ? ` • Dự kiến xong sau ~${formatEtaLabel(job.etaSec)}` : ' • Đang ước tính...';
+        if ($('brainProgressBar')) $('brainProgressBar').style.width = `${pct}%`;
+        if ($('brainProgressPct')) $('brainProgressPct').textContent = `${pct}%`;
+        if ($('brainEtaText') && job.status === 'running') {
+          $('brainEtaText').textContent = `Đã chạy: ${formatEtaLabel(elapsed)}${etaStr}`;
+          $('brainStatusBadge').textContent = job.etaSec > 0 ? `${pct}% (~còn ${formatEtaLabel(job.etaSec)})` : `Đang dựng (${pct}%)`;
+        }
+
         if (job.status === 'done') {
           setBrainPhase('done', false);
+          if ($('brainProgressBar')) $('brainProgressBar').style.width = '100%';
+          if ($('brainProgressPct')) $('brainProgressPct').textContent = '100%';
+          if ($('brainEtaText')) $('brainEtaText').textContent = `✅ Hoàn tất trong ${formatEtaLabel(elapsed)}`;
           if ($('sigOutputNode')) $('sigOutputNode').textContent = `🎬 ${job.result.outputName}`;
           $('brainStatusBadge').textContent = 'Hoàn tất 100%';
           $('brainActionHeadline').textContent = `✅ Bộ Não AI đã tự dựng xong: ${job.result.outputName}`;

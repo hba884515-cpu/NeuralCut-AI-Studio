@@ -1,6 +1,6 @@
 const fs = require('fs');
 const path = require('path');
-const { execFile } = require('child_process');
+const { execFile, spawn } = require('child_process');
 const { ffmpegPath, probeVideo, detectKeepSegments, extractAudioMp3 } = require('./mediaProbe');
 const { transcribeAudioWithGemini, buildSegmentsFromText, buildAssSubtitleFile } = require('./aiSubtitles');
 const { buildBrollClipSegment, buildLogoEndCard } = require('./brollGenerator');
@@ -25,17 +25,81 @@ function formatFfmpegError(err, stderr) {
   return msg.slice(0, 600);
 }
 
-function runFfmpeg(args, cwd, timeoutMs = 12 * 60 * 1000) {
-  const finalArgs = args.includes('-loglevel')
-    ? args
+function runFfmpeg(args, cwd, timeoutMs = 12 * 60 * 1000, progressOpts = null) {
+  const baseArgs = args.includes('-loglevel')
+    ? [...args]
     : ['-hide_banner', '-nostats', '-loglevel', 'error', ...args];
+  if (progressOpts && progressOpts.expectedDurSec > 0 && !baseArgs.includes('-progress')) {
+    baseArgs.unshift('-progress', 'pipe:1');
+  }
+
   return new Promise((resolve, reject) => {
-    execFile(ffmpegPath, finalArgs, { cwd, maxBuffer: 10 * 1024 * 1024, timeout: timeoutMs }, (err, stdout, stderr) => {
-      if (err) {
-        err.stderr = stderr;
-        return reject(new Error(formatFfmpegError(err, stderr)));
+    const startedAt = Date.now();
+    const child = spawn(ffmpegPath, baseArgs, { cwd });
+    let stdoutBuf = '';
+    let stderrBuf = '';
+    let timedOut = false;
+
+    const timer = setTimeout(() => {
+      timedOut = true;
+      try { child.kill('SIGTERM'); } catch (_) {}
+    }, timeoutMs);
+
+    if (child.stdout) {
+      let curOutSec = 0;
+      let lastEmit = 0;
+      child.stdout.on('data', (chunk) => {
+        stdoutBuf += chunk.toString();
+        const lines = stdoutBuf.split(/[\r\n]+/);
+        stdoutBuf = lines.pop() || '';
+        for (const line of lines) {
+          if (line.startsWith('out_time_us=') || line.startsWith('out_time_ms=')) {
+            const val = Number(line.split('=')[1]);
+            if (Number.isFinite(val) && val > 0) curOutSec = val / 1000000;
+          } else if (line.startsWith('progress=') && progressOpts && progressOpts.onProgressMeta) {
+            const now = Date.now();
+            if (now - lastEmit >= 900 || line === 'progress=end') {
+              lastEmit = now;
+              const exp = Math.max(0.5, Number(progressOpts.expectedDurSec) || 1);
+              const frac = line === 'progress=end' ? 1 : Math.min(0.99, Math.max(0, curOutSec / exp));
+              const pct = Math.min(99, Math.round((progressOpts.stageStartPct || 0) + frac * (progressOpts.stageSpanPct || 50)));
+              const elapsedSec = (now - startedAt) / 1000;
+              let etaSec = null;
+              if (line === 'progress=end') {
+                etaSec = 0;
+              } else if (frac >= 0.04 && elapsedSec >= 1.5) {
+                const remStage = Math.max(0, Math.round((elapsedSec / frac) * (1 - frac)));
+                const extraEnd = Number(progressOpts.trailingOverheadSec) || 0;
+                etaSec = Math.max(1, remStage + extraEnd);
+              }
+              progressOpts.onProgressMeta({ pct, etaSec });
+            }
+          }
+        }
+      });
+    }
+
+    if (child.stderr) {
+      child.stderr.on('data', (chunk) => {
+        if (stderrBuf.length < 256 * 1024) stderrBuf += chunk.toString();
+      });
+    }
+
+    child.on('error', (err) => {
+      clearTimeout(timer);
+      reject(new Error(formatFfmpegError(err, stderrBuf)));
+    });
+
+    child.on('close', (code, signal) => {
+      clearTimeout(timer);
+      if (code === 0) {
+        return resolve({ stdout: stdoutBuf, stderr: stderrBuf });
       }
-      resolve({ stdout: stdout || '', stderr: stderr || '' });
+      const err = timedOut
+        ? { killed: true, signal: 'SIGTERM', message: 'FFmpeg timeout' }
+        : { signal, message: `FFmpeg exited with code ${code}` };
+      err.stderr = stderrBuf;
+      reject(new Error(formatFfmpegError(err, stderrBuf)));
     });
   });
 }
@@ -170,6 +234,9 @@ async function prepareSyncedClip({
     if (videoEffect === 'speed_ramp' && keepSegments.length >= 2) {
       return idx % 2 === 1 ? 0.72 : 1.32;
     }
+    if (IS_CLOUD && keepSegments.length === 1 && Math.abs(clampedSpeed - 1.0) <= 0.06) {
+      return 1.0;
+    }
     return clampedSpeed;
   });
 
@@ -180,10 +247,12 @@ async function prepareSyncedClip({
     Math.abs(segSpeeds[0] - 1.0) < 0.01;
 
   if (isUntouched) {
+    onProgress('⚡ Giữ nguyên clip gốc sạch — bỏ qua bước render trung gian để tăng tốc!', { pct: 34, etaSec: null });
     return { clipPath: inputPath, clipProbe: probe, silenceInfo };
   }
 
   const segDurs = keepSegments.map((s, idx) => (s.end - s.start) / segSpeeds[idx]);
+  const totalStage1Dur = Math.max(0.5, segDurs.reduce((a, b) => a + b, 0));
   const canXfade =
     Boolean(primaryTrans) &&
     keepSegments.length >= 2 &&
@@ -193,7 +262,8 @@ async function prepareSyncedClip({
   onProgress(
     canXfade
       ? `Đang cắt ghép ${keepSegments.length} cảnh + chuyển cảnh ${transitionStyle}${secondaryTrans ? ' / ' + secondaryTransition : ''}...`
-      : `Đang ghép ${keepSegments.length} đoạn video mượt${videoEffect === 'speed_ramp' ? ' (Speed Ramp)' : ` (${clampedSpeed}x)`}...`
+      : `Đang ghép ${keepSegments.length} đoạn video mượt${videoEffect === 'speed_ramp' ? ' (Speed Ramp)' : ` (${segSpeeds[0]}x)`}...`,
+    { pct: 12, etaSec: null }
   );
 
   const parts = [];
@@ -258,11 +328,17 @@ async function prepareSyncedClip({
   } else {
     args.push('-an');
   }
-  args.push('-c:v', 'libx264', '-preset', 'ultrafast', '-crf', IS_CLOUD ? '23' : '18', '-pix_fmt', 'yuv420p');
+  args.push('-c:v', 'libx264', '-preset', 'ultrafast', '-crf', IS_CLOUD ? '25' : '18', '-pix_fmt', 'yuv420p');
   if (IS_CLOUD) args.push('-threads', '2');
   args.push(prepPath);
 
-  await runFfmpeg(args, workDir);
+  await runFfmpeg(args, workDir, 12 * 60 * 1000, {
+    expectedDurSec: totalStage1Dur,
+    stageStartPct: 12,
+    stageSpanPct: 22,
+    trailingOverheadSec: IS_CLOUD ? Math.max(12, Math.round(totalStage1Dur * 1.4)) : Math.max(4, Math.round(totalStage1Dur * 0.4)),
+    onProgressMeta: (m) => onProgress(null, m)
+  });
   const clipProbe = await probeVideo(prepPath);
   return { clipPath: prepPath, clipProbe, silenceInfo };
 }
@@ -371,7 +447,7 @@ function buildDirectorChunks(totalDur, brollBeats = [], punchInBeats = [], xfade
   const dur = Math.max(1.5, Number(totalDur) || 6);
   const cuts = new Set([0, +dur.toFixed(3)]);
 
-  const validBrolls = (Array.isArray(brollBeats) ? brollBeats : [])
+  const rawValidBrolls = (Array.isArray(brollBeats) ? brollBeats : [])
     .map((b) => ({
       ...b,
       startSec: Math.max(0.9, Math.min(dur - 1.3, Number(b.startSec) || 0)),
@@ -379,6 +455,15 @@ function buildDirectorChunks(totalDur, brollBeats = [], punchInBeats = [], xfade
     }))
     .filter((b) => b.endSec - b.startSec >= 1.1)
     .sort((a, b) => a.startSec - b.startSec);
+
+  const validBrolls = [];
+  let lastBrollEnd = 0;
+  for (const b of rawValidBrolls) {
+    if (b.startSec >= lastBrollEnd + 0.9) {
+      validBrolls.push(b);
+      lastBrollEnd = b.endSec;
+    }
+  }
 
   for (const b of validBrolls) {
     cuts.add(+b.startSec.toFixed(3));
@@ -596,7 +681,8 @@ async function runAutoEditJob(options = {}, onProgress = () => {}) {
     const brollChunks = directorChunks.filter((c) => c.broll);
     if (brollChunks.length > 0) {
       for (let i = 0; i < brollChunks.length; i++) {
-        onProgress(`🎬 Đang tạo & dựng B-Roll ${i + 1}/${brollChunks.length}: ${brollChunks[i].broll.topic || 'minh họa'}...`);
+        const bPct = 36 + Math.round((i / brollChunks.length) * 10);
+        onProgress(`🎬 Đang tạo & dựng B-Roll ${i + 1}/${brollChunks.length}: ${brollChunks[i].broll.topic || 'minh họa'}...`, { pct: bPct });
         const ch = brollChunks[i];
         const bDurWithTail = +(ch.end - ch.start + xfadeDur + 0.2).toFixed(2);
         const clipOut = await buildBrollClipSegment({
@@ -615,7 +701,7 @@ async function runAutoEditJob(options = {}, onProgress = () => {}) {
     }
 
     if (enableLogoEndCard) {
-      onProgress('🏷️ Đang tạo Brand Logo Flash End-Card...');
+      onProgress('🏷️ Đang tạo Brand Logo Flash End-Card...', { pct: 47 });
       const fontsDir = path.join(__dirname, 'fonts');
       logoEndCardPath = await buildLogoEndCard({
         brandText: watermarkText || 'NEURALCUT AI',
@@ -659,7 +745,7 @@ async function runAutoEditJob(options = {}, onProgress = () => {}) {
     fs.writeFileSync(path.join(workDir, assFileName), assContent, 'utf8');
   }
 
-  onProgress(`Đang render & hòa trộn âm thanh chuẩn ${W}x${H} (FFmpeg)...`);
+  onProgress(`Đang render & hòa trộn âm thanh chuẩn ${W}x${H} (FFmpeg)...`, { pct: 50 });
   const vFilters = [];
   const baseContrast = Math.min(1.6, Math.max(0.6, (Number(contrast) || 1.0) + (colorBoost ? 0.05 : 0)));
   const baseBright = Math.min(0.35, Math.max(-0.35, (Number(brightness) || 0) + (colorBoost ? 0.01 : 0)));
@@ -683,7 +769,11 @@ async function runAutoEditJob(options = {}, onProgress = () => {}) {
   }
 
   // Build base [vbase] from [0:v]
-  if (ratio === 'keep') {
+  const srcAspect = (Number(clipProbe.width) || W) / Math.max(1, Number(clipProbe.height) || H);
+  const dstAspect = W / Math.max(1, H);
+  const sameAspect = Math.abs(srcAspect - dstAspect) < 0.04;
+
+  if (ratio === 'keep' || sameAspect) {
     vFilters.push(`[0:v]scale=${W}:${H}:flags=fast_bilinear${colorFilter}${motionFilter},fps=${safeFps},setsar=1,format=yuv420p[vbase]`);
   } else if (frameStyle === 'crop_fill') {
     vFilters.push(`[0:v]scale=${W}:${H}:force_original_aspect_ratio=increase:flags=fast_bilinear,crop=${W}:${H}${colorFilter}${motionFilter},fps=${safeFps},setsar=1,format=yuv420p[vbase]`);
@@ -873,10 +963,16 @@ async function runAutoEditJob(options = {}, onProgress = () => {}) {
   if (IS_CLOUD) args.push('-threads', '2');
   args.push(outputPath);
 
-  await runFfmpeg(args, workDir);
+  await runFfmpeg(args, workDir, 12 * 60 * 1000, {
+    expectedDurSec: Math.max(1, Number(finalAudioDur) || clipProbe.durationSec || 6),
+    stageStartPct: 50,
+    stageSpanPct: 48,
+    trailingOverheadSec: 0,
+    onProgressMeta: (m) => onProgress(null, m)
+  });
   const outProbe = await probeVideo(outputPath);
 
-  onProgress('Hoàn tất! Video đã sẵn sàng xem trước & tải về.');
+  onProgress('Hoàn tất! Video đã sẵn sàng xem trước & tải về.', { pct: 100, etaSec: 0 });
   return {
     outputPath,
     outputProbe: outProbe,

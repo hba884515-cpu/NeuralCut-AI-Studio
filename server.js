@@ -568,6 +568,8 @@ const server = http.createServer(async (req, res) => {
         status: 'running',
         brainPhase: 'vision',
         brainPlan: body.planOverride || null,
+        progressPct: 5,
+        etaSec: null,
         progressText: '🧠 Bộ Não AI đang quan sát khung hình & lập kịch bản Storyboard...',
         logs: ['🧠 Kích hoạt Đạo Diễn Bộ Não AI Tự Hành...'],
         outputName,
@@ -577,10 +579,18 @@ const server = http.createServer(async (req, res) => {
       };
       jobs.set(jobId, jobState);
 
-      const pushLog = (msg, phase = null) => {
+      const pushLog = (msg, phase = null, meta = null) => {
         if (phase) jobState.brainPhase = phase;
-        jobState.progressText = msg;
-        jobState.logs.push(msg);
+        if (meta && typeof meta.pct === 'number') {
+          jobState.progressPct = Math.max(jobState.progressPct, Math.min(100, Math.round(meta.pct)));
+        }
+        if (meta && meta.etaSec !== undefined) {
+          jobState.etaSec = meta.etaSec;
+        }
+        if (msg) {
+          jobState.progressText = msg;
+          jobState.logs.push(msg);
+        }
       };
 
       (async () => {
@@ -676,12 +686,14 @@ const server = http.createServer(async (req, res) => {
           enableLogoEndCard: body.enableLogoEndCard !== undefined ? Boolean(body.enableLogoEndCard) : Boolean(plan.logoEndCard),
           userBrollPaths,
           sfxDir: SFX_DIR
-        }, (msg) => {
-          const ph = msg.includes('B-Roll') || msg.includes('ghép') || msg.includes('cắt') ? 'cutting' : msg.includes('render') ? 'effects' : null;
-          pushLog(msg, ph);
+        }, (msg, meta) => {
+          const ph = msg ? (msg.includes('B-Roll') || msg.includes('ghép') || msg.includes('cắt') ? 'cutting' : msg.includes('render') ? 'effects' : null) : null;
+          pushLog(msg, ph, meta);
         });
 
         jobState.brainPhase = 'done';
+        jobState.progressPct = 100;
+        jobState.etaSec = 0;
         jobState.status = 'done';
         jobState.result = {
           outputName,
@@ -734,6 +746,8 @@ const server = http.createServer(async (req, res) => {
       const jobState = {
         id: jobId,
         status: 'running',
+        progressPct: 5,
+        etaSec: null,
         progressText: 'Đang khởi tạo tiến trình dựng video...',
         logs: ['Khởi tạo tiến trình dựng video...'],
         outputName,
@@ -743,9 +757,17 @@ const server = http.createServer(async (req, res) => {
       };
       jobs.set(jobId, jobState);
 
-      const pushLog = (msg) => {
-        jobState.progressText = msg;
-        jobState.logs.push(msg);
+      const pushLog = (msg, meta = null) => {
+        if (meta && typeof meta.pct === 'number') {
+          jobState.progressPct = Math.max(jobState.progressPct, Math.min(100, Math.round(meta.pct)));
+        }
+        if (meta && meta.etaSec !== undefined) {
+          jobState.etaSec = meta.etaSec;
+        }
+        if (msg) {
+          jobState.progressText = msg;
+          jobState.logs.push(msg);
+        }
       };
 
       (async () => {
@@ -832,6 +854,8 @@ const server = http.createServer(async (req, res) => {
           sfxDir: SFX_DIR
         }, pushLog);
 
+        jobState.progressPct = 100;
+        jobState.etaSec = 0;
         jobState.status = 'done';
         jobState.result = {
           outputName,
@@ -864,7 +888,8 @@ const server = http.createServer(async (req, res) => {
     const jobId = decodeURIComponent(pathname.replace('/api/jobs/', ''));
     const job = jobs.get(jobId);
     if (!job) return sendJson(res, 404, { ok: false, error: 'Không tìm thấy job' });
-    return sendJson(res, 200, { ok: true, job });
+    const elapsedSec = Math.max(0, Math.round((Date.now() - (job.createdAt || Date.now())) / 1000));
+    return sendJson(res, 200, { ok: true, job: { ...job, elapsedSec } });
   }
 
   if (pathname.startsWith('/outputs/') && req.method === 'DELETE') {
