@@ -263,11 +263,14 @@
     brain: {
       ratioMode: 'auto',
       voiceoverMode: 'auto',
+      directorMode: 'auto',
       lastPlan: null,
       lastResult: null,
       running: false
     },
     editor: {
+      enableDirector: true,
+      directorMode: 'auto',
       ratio: '9:16',
       frameStyle: 'blur_fit',
       stylePreset: 'tiktok_viral',
@@ -775,6 +778,33 @@
     if ($('analysisMediaSelect')) $('analysisMediaSelect').innerHTML = optionsHtml;
     if ($('editorMediaSelect')) $('editorMediaSelect').innerHTML = optionsHtml;
     if ($('brainMediaSelect')) $('brainMediaSelect').innerHTML = optionsHtml;
+
+    if ($('brainBrollSelect')) {
+      const prevSelected = new Set(getSelectedBrainBrollNames());
+      const brollOpts = state.uploads
+        .map(
+          (u) =>
+            `<option value="${escapeHtml(u.name)}" ${prevSelected.has(u.name) ? 'selected' : ''}>${
+              u.mediaType === 'image' ? '🖼️' : '🎥'
+            } ${escapeHtml(u.name)}</option>`
+        )
+        .join('');
+      $('brainBrollSelect').innerHTML =
+        `<option value="" ${prevSelected.size === 0 ? 'selected' : ''}>✨ Để trống = AI tự vẽ &amp; chèn B-Roll minh họa</option>` +
+        brollOpts;
+    }
+
+    if ($('brainCloneSelect')) {
+      const prevClone = $('brainCloneSelect').value;
+      const vidOpts = state.uploads
+        .filter((u) => u.mediaType !== 'image')
+        .map(
+          (u) =>
+            `<option value="${escapeHtml(u.name)}" ${u.name === prevClone ? 'selected' : ''}>🎥 ${escapeHtml(u.name)}</option>`
+        )
+        .join('');
+      $('brainCloneSelect').innerHTML = `<option value="">Chọn video mẫu trong kho upload...</option>` + vidOpts;
+    }
   }
 
   function renderBgmSelector() {
@@ -1199,6 +1229,7 @@
 
     $('edFrameStyle').value = state.editor.frameStyle;
     $('edFastPreset').checked = state.editor.fastPreset;
+    if ($('edEnableDirector')) $('edEnableDirector').checked = state.editor.enableDirector !== false;
     $('edEffectPreset').value = state.editor.effectPreset;
     if ($('edTransitionStyle')) $('edTransitionStyle').value = state.editor.transitionStyle || 'none';
     if ($('edSecondaryTransition')) $('edSecondaryTransition').value = state.editor.secondaryTransition || 'none';
@@ -1312,7 +1343,18 @@
         bgmName: state.editor.bgmName,
         bgmVolume: Number(state.editor.bgmVolume || 0.2),
         voiceVolume: Number(state.editor.voiceVolume || 1.2),
-        voiceoverText: state.editor.voiceoverText || ''
+        voiceoverText: state.editor.voiceoverText || '',
+        enableDirector: state.editor.enableDirector !== false,
+        directorMode: $('brainDirectorMode')?.value || state.editor.directorMode || 'auto',
+        brollNames: getSelectedBrainBrollNames(),
+        storyboardOverride:
+          state.editor.storyboardOverride && state.editor._storyboardForFile === target
+            ? state.editor.storyboardOverride
+            : null,
+        enableBroll: $('brainEnableBroll')?.checked !== false,
+        enablePunchIn: $('brainEnablePunchIn')?.checked !== false,
+        enableSfx: $('brainEnableSfx')?.checked !== false,
+        enableLogoEndCard: Boolean($('brainEnableLogoCard')?.checked)
       };
 
       const startRes = await api('/api/jobs/edit', {
@@ -2012,6 +2054,93 @@
       });
     }
 
+    if ($('edEnableDirector')) {
+      $('edEnableDirector').addEventListener('change', (e) => {
+        state.editor.enableDirector = e.target.checked;
+      });
+    }
+    if ($('brainDirectorMode')) {
+      $('brainDirectorMode').addEventListener('change', (e) => {
+        state.brain.directorMode = e.target.value;
+      });
+    }
+    if ($('btnPickBrollUpload') && $('brollFileInput')) {
+      $('btnPickBrollUpload').addEventListener('click', () => $('brollFileInput').click());
+      $('brollFileInput').addEventListener('change', async (e) => {
+        const files = Array.from(e.target.files || []);
+        if (!files.length) return;
+        const uploadedNames = [];
+        showToast(`Đang nạp ${files.length} tệp B-Roll...`);
+        for (const f of files) {
+          try {
+            const res = await fetch('/api/upload', {
+              method: 'POST',
+              credentials: 'same-origin',
+              headers: { 'X-Filename': encodeURIComponent(f.name) },
+              body: f
+            });
+            const data = await res.json();
+            if (res.ok && data.ok && data.file?.name) {
+              uploadedNames.push(data.file.name);
+            }
+          } catch (_) {}
+        }
+        e.target.value = '';
+        if (uploadedNames.length) {
+          await refreshStudioData();
+          const sel = $('brainBrollSelect');
+          if (sel) {
+            Array.from(sel.options).forEach((opt) => {
+              if (uploadedNames.includes(opt.value)) opt.selected = true;
+              else if (!opt.value) opt.selected = false;
+            });
+          }
+          showToast(`Đã nạp ${uploadedNames.length} tệp B-Roll minh họa!`);
+        }
+      });
+    }
+    if ($('btnBrainCloneStyle')) {
+      $('btnBrainCloneStyle').addEventListener('click', async () => {
+        const refName = $('brainCloneSelect')?.value;
+        if (!refName) {
+          showToast('Hãy chọn 1 video mẫu trong danh sách để học style!');
+          return;
+        }
+        const btn = $('btnBrainCloneStyle');
+        const statusEl = $('brainCloneStatus');
+        btn.disabled = true;
+        btn.textContent = '⏳ Đang học...';
+        if (statusEl) {
+          statusEl.style.display = 'block';
+          statusEl.textContent = `🔍 AI đang giải mã nhịp cắt & phong cách của ${refName}...`;
+        }
+        try {
+          const res = await api('/api/brain/clone-style', {
+            method: 'POST',
+            body: JSON.stringify({ inputName: refName })
+          });
+          const style = res.dna || res.style || {};
+          if (style.directorMode) {
+            state.brain.directorMode = style.directorMode;
+            if ($('brainDirectorMode')) $('brainDirectorMode').value = style.directorMode;
+          }
+          if ($('brainEnableLogoCard') && style.logoEndCard !== undefined) {
+            $('brainEnableLogoCard').checked = Boolean(style.logoEndCard);
+          }
+          if (statusEl) {
+            statusEl.textContent = `✅ Đã học style [${style.directorMode || 'review_broll'}] • ${style.transitionStyle || 'zoom'} • ${style.effectPreset || 'commercial'}. ${style.summary || style.styleSummary || ''}`;
+          }
+          showToast('Đã sao chép phong cách video mẫu thành công!');
+        } catch (err) {
+          if (statusEl) statusEl.textContent = `❌ Lỗi học style: ${err.message}`;
+          showToast(`Lỗi học style: ${err.message}`);
+        } finally {
+          btn.disabled = false;
+          btn.textContent = '🧬 Học Style';
+        }
+      });
+    }
+
     if ($('btnBrainMeasureOnly')) $('btnBrainMeasureOnly').addEventListener('click', measureBrainOnly);
     if ($('btnBrainExecute')) $('btnBrainExecute').addEventListener('click', startBrainAutopilot);
     if ($('btnBrainSendToEditor')) {
@@ -2346,6 +2475,20 @@
     $('brConfidenceBadge').textContent = `${plan.confidence || 90}% Tin cậy`;
     $('brRatioReason').textContent = `Khuyến nghị ${plan.recommendedRatio} — ${plan.ratioReason || ''}`;
 
+    // Simplicity Audit
+    if ($('brSimplicityAudit')) {
+      if (plan.simplicityScoreBefore !== undefined || plan.simplicityAudit) {
+        $('brSimplicityAudit').style.display = 'flex';
+        if ($('brScoreBefore')) $('brScoreBefore').textContent = `Gốc: ${plan.simplicityScoreBefore ?? 3.6}/10`;
+        if ($('brScoreAfter')) $('brScoreAfter').textContent = `AI Pro: ${plan.proScoreAfter ?? 9.1}/10`;
+        if ($('brSimplicityText')) {
+          $('brSimplicityText').textContent = plan.simplicityAudit || 'Video thô cần cắt nhịp, thêm B-Roll & chữ nổi bật để tăng giữ chân người xem.';
+        }
+      } else {
+        $('brSimplicityAudit').style.display = 'none';
+      }
+    }
+
     const transText =
       plan.secondaryTransition && plan.secondaryTransition !== 'none'
         ? `${plan.transitionStyle} + ${plan.secondaryTransition}`
@@ -2363,6 +2506,76 @@
         : '';
     }
 
+    // Storyboard Breakdown
+    const sb = plan.storyboard || {};
+    const brollBeats = Array.isArray(sb.brollBeats) ? sb.brollBeats : [];
+    const punchBeats = Array.isArray(sb.punchInBeats) ? sb.punchInBeats : [];
+    const callouts = Array.isArray(sb.keywordCallouts) ? sb.keywordCallouts : [];
+    const sfxCues = Array.isArray(sb.sfxCues) ? sb.sfxCues : [];
+
+    if ($('brStoryboardWrap') && $('brStoryboardList')) {
+      const items = [];
+      brollBeats.forEach((b) => {
+        const modeLbl = b.layout === 'pip_corner' ? '🪟 PiP Góc Màn Hình' : '🎞️ B-Roll Toàn Màn Hình';
+        const bStart = Number(b.startSec) || 0;
+        const bEnd = b.endSec ? Number(b.endSec) : bStart + (Number(b.durationSec) || 2.2);
+        items.push({
+          t: bStart,
+          cls: '',
+          text: `${modeLbl}: ${b.topic || b.prompt || b.imagePrompt || 'Cảnh minh họa AI'}`,
+          time: `${bStart.toFixed(1)}s–${bEnd.toFixed(1)}s`
+        });
+      });
+      punchBeats.forEach((p) => {
+        const zoom = p.zoomPct || (p.scale ? Math.round(Number(p.scale) * 100) : 118);
+        items.push({
+          t: Number(p.startSec) || 0,
+          cls: 'is-punch',
+          text: `🔍 Punch-In ${zoom}% (${p.reason || 'Nhấn mạnh lời nói'})`,
+          time: `${Number(p.startSec || 0).toFixed(1)}s–${Number(p.endSec || 0).toFixed(1)}s`
+        });
+      });
+      callouts.forEach((c) => {
+        const top = c.topLine || c.topText || '';
+        const gold = c.goldHighlight || c.highlightText || '';
+        items.push({
+          t: Number(c.startSec) || 0,
+          cls: 'is-callout',
+          text: `💥 Chữ 2 màu Trắng/Vàng: "${top}${top && gold ? ' / ' : ''}${gold}"`,
+          time: `${Number(c.startSec || 0).toFixed(1)}s–${Number(c.endSec || 0).toFixed(1)}s`
+        });
+      });
+      sfxCues.forEach((s) => {
+        const sfxName = String(s.type || s.sfx || 'whoosh').toUpperCase();
+        items.push({
+          t: Number(s.timeSec) || 0,
+          cls: 'is-punch',
+          text: `🔊 SFX [${sfxName}]: ${s.label || s.reason || 'Đồng bộ chuyển cảnh'}`,
+          time: `${Number(s.timeSec || 0).toFixed(1)}s`
+        });
+      });
+      if (plan.logoEndCard) {
+        items.push({
+          t: 999,
+          cls: 'is-endcard',
+          text: `🏷️ Brand Logo Flash End-Card (${plan.watermarkText || '@NeuralCut.AI'})`,
+          time: 'Cuối video'
+        });
+      }
+      items.sort((a, b) => a.t - b.t);
+      if (items.length > 0) {
+        $('brStoryboardWrap').style.display = 'block';
+        $('brStoryboardList').innerHTML = items
+          .map(
+            (it) =>
+              `<div class="storyboard-beat-item ${it.cls}"><span>${escapeHtml(it.text)}</span><span class="storyboard-beat-time">${escapeHtml(it.time)}</span></div>`
+          )
+          .join('');
+      } else {
+        $('brStoryboardWrap').style.display = 'none';
+      }
+    }
+
     const voPrompt = $('brVoiceoverPromptText');
     if (plan.hasSpeech) {
       voPrompt.textContent = '🎤 Video đã có lời thoại gốc — AI sẽ giữ giọng & tạo phụ đề tự động';
@@ -2378,11 +2591,14 @@
     syncVoiceoverButtons();
 
     const chips = [
+      `Đạo diễn: ${plan.directorMode || 'auto'}`,
+      `B-Roll: ${brollBeats.length} cảnh`,
+      `Punch-In: ${punchBeats.length} nhịp`,
+      `SFX: ${sfxCues.length} hits`,
       `Tỷ lệ AI: ${plan.recommendedRatio}`,
       `Transition: ${transText}`,
       `Scene FX: ${plan.videoEffect || 'none'}`,
       `Color: ${plan.effectPreset}`,
-      `Chuyển động: ${plan.motionStyle}`,
       `Tốc độ: ${plan.speed}x`,
       plan.bgmMood ? `Nhạc nền: ${plan.bgmMood}` : 'Nhạc gốc'
     ];
@@ -2392,6 +2608,10 @@
   function applyBrainPlanToEditor(plan, ratioOverride) {
     if (!plan) return;
     if (plan.recommendedStyle) applyStylePreset(plan.recommendedStyle);
+    state.editor.enableDirector = true;
+    state.editor.directorMode = plan.directorMode || 'auto';
+    state.editor.storyboardOverride = plan.storyboard || null;
+    state.editor._storyboardForFile = plan._forFile || state.selectedInput || '';
     state.editor.ratio = ratioOverride || plan.recommendedRatio || state.editor.ratio;
     state.editor.effectPreset = plan.effectPreset || state.editor.effectPreset;
     state.editor.transitionStyle = plan.transitionStyle || 'fade';
@@ -2450,6 +2670,12 @@
     }
   }
 
+  function getSelectedBrainBrollNames() {
+    const sel = $('brainBrollSelect');
+    if (!sel) return [];
+    return Array.from(sel.selectedOptions || []).map((o) => o.value).filter(Boolean);
+  }
+
   async function measureBrainOnly() {
     const target = $('brainMediaSelect')?.value || state.selectedInput;
     if (!target) {
@@ -2459,21 +2685,24 @@
     $('btnBrainMeasureOnly').disabled = true;
     $('btnBrainExecute').disabled = true;
     $('brainStatusBadge').textContent = 'Đang đo lường...';
-    $('brainActionHeadline').textContent = '👁️ Bộ Não AI đang quan sát hình ảnh & phân tích âm thanh...';
+    $('brainActionHeadline').textContent = '👁️ Bộ Não AI đang quan sát hình ảnh, chấm độ giản dị & lên Storyboard...';
     setBrainPhase('vision', true);
     launchVideoPacketToBrain(target);
-    renderBrainLogs([`Đang quét khung hình & âm thanh của ${target}...`]);
+    renderBrainLogs([`Đang quét khung hình, đo độ giản dị & âm thanh của ${target}...`]);
 
     try {
+      const directorMode = $('brainDirectorMode')?.value || state.brain.directorMode || 'auto';
+      const brollNames = getSelectedBrainBrollNames();
       const res = await api('/api/brain/measure', {
         method: 'POST',
-        body: JSON.stringify({ inputName: target })
+        body: JSON.stringify({ inputName: target, directorMode, brollNames })
       });
+      if (res.plan) res.plan._forFile = target;
       setBrainPhase('planning', false);
       renderBrainPlan(res.plan);
-      renderBrainLogs([...(res.plan.reasoningSteps || []), '✅ Đã xong đo lường! Chọn tỷ lệ / lời thoại nếu muốn rồi bấm Kích Hoạt Bộ Não.']);
+      renderBrainLogs([...(res.plan.reasoningSteps || []), '✅ Đã xong đo lường & Storyboard! Chọn B-Roll / tỷ lệ nếu muốn rồi bấm Kích Hoạt Bộ Não.']);
       $('brainStatusBadge').textContent = 'Đã có khuyến nghị';
-      $('brainActionHeadline').textContent = `🎯 ${res.plan.categoryLabel} — Khuyến nghị ${res.plan.recommendedRatio}`;
+      $('brainActionHeadline').textContent = `🎯 ${res.plan.categoryLabel} — Độ chuyên nghiệp dự kiến ${res.plan.proScoreAfter || 9.1}/10`;
       showToast('Bộ Não AI đã đo lường xong!');
     } catch (err) {
       setBrainPhase('', false);
@@ -2501,13 +2730,15 @@
       $('brainPreviewPlayer').style.display = 'none';
     }
     if ($('brainPreviewEmpty')) $('brainPreviewEmpty').style.display = 'flex';
-    $('brainStatusBadge').textContent = 'Bộ Não đang tự hành...';
-    $('brainActionHeadline').textContent = '🧠 Bộ Não AI đang tự cắt ghép, phủ hiệu ứng & dựng video...';
+    $('brainStatusBadge').textContent = 'Đạo Diễn AI đang dựng...';
+    $('brainActionHeadline').textContent = '🧠 Đạo Diễn AI đang tạo B-Roll, Punch-In, SFX & dựng video...';
     setBrainPhase('vision', true);
     launchVideoPacketToBrain(target);
-    renderBrainLogs([`🧠 Khởi động Bộ Não AI tự hành cho ${target}...`]);
+    renderBrainLogs([`🧠 Khởi động Đạo Diễn AI tự hành cho ${target}...`]);
 
     try {
+      const directorMode = $('brainDirectorMode')?.value || state.brain.directorMode || 'auto';
+      const brollNames = getSelectedBrainBrollNames();
       const startRes = await api('/api/brain/autopilot', {
         method: 'POST',
         body: JSON.stringify({
@@ -2516,6 +2747,13 @@
           voiceoverMode: $('brainVoiceoverMode')?.value || state.brain.voiceoverMode || 'auto',
           voiceoverScript: $('brVoiceoverScriptInput')?.value.trim() || '',
           fastPreset: $('brainFastPreset')?.checked !== false,
+          directorMode,
+          brollNames,
+          enableDirector: true,
+          enableBroll: $('brainEnableBroll')?.checked !== false,
+          enablePunchIn: $('brainEnablePunchIn')?.checked !== false,
+          enableSfx: $('brainEnableSfx')?.checked !== false,
+          enableLogoEndCard: Boolean($('brainEnableLogoCard')?.checked),
           planOverride: state.brain.lastPlan && state.brain.lastPlan._forFile === target ? state.brain.lastPlan : null
         })
       });

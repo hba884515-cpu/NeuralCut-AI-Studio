@@ -331,6 +331,18 @@
                 <strong>📐 Khuyến nghị khung hình:</strong> <span id="brRatioReason"></span>
               </div>
 
+              <div class="brain-simplicity-audit" id="brSimplicityAudit" style="display:none;">
+                <div class="simplicity-audit-header">
+                  <span>📊 Đo Độ Giản Dị Video (Trước &amp; Sau AI Đạo Diễn)</span>
+                  <div class="simplicity-scores">
+                    <span class="badge badge-purple" id="brScoreBefore">Gốc: —/10</span>
+                    <span>→</span>
+                    <span class="badge badge-green" id="brScoreAfter">AI Pro: —/10</span>
+                  </div>
+                </div>
+                <div id="brSimplicityText" style="font-size:12px; color:var(--text-secondary); line-height:1.45;"></div>
+              </div>
+
               <div class="brain-capcut-grid" id="brCapcutGrid">
                 <div class="capcut-pill-card">
                   <span>🔀 1. Transition</span>
@@ -350,6 +362,13 @@
                 </div>
               </div>
               <div id="brEffectReasoning" style="font-size:12px; color:var(--cyan-400); line-height:1.45;"></div>
+
+              <div class="brain-storyboard-wrap" id="brStoryboardWrap" style="display:none;">
+                <div class="control-label" style="margin-bottom:6px;">
+                  <span>🎬 Kịch Bản Đạo Diễn AI (Storyboard B-Roll • Punch-In • Callout • SFX)</span>
+                </div>
+                <div class="brain-storyboard-list" id="brStoryboardList"></div>
+              </div>
 
               <div class="glass-panel" id="brVoiceoverAlert" style="padding:12px; display:flex; flex-direction:column; gap:8px;">
                 <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap;">
@@ -399,12 +418,67 @@
             </div>
 
             <div class="control-group">
+              <div class="control-label"><span>🎬 Chế độ Đạo Diễn AI (theo 5 mẫu TikTok Pro)</span></div>
+              <select class="select" id="brainDirectorMode">
+                <option value="auto">🧠 AI Tự Chọn Phong Cách Tốt Nhất (Auto Director)</option>
+                <option value="review_broll">🎥 Review &amp; Chèn Cảnh Minh Họa (B-Roll Cutaway)</option>
+                <option value="pip_expert">🪟 Chuyên Gia + Khung Nhỏ Góc Màn Hình (PiP Window)</option>
+                <option value="montage_fast">⚡ Dựng Nhịp Nhanh TikTok + Logo End-Card (Whip/Zoom)</option>
+              </select>
+            </div>
+
+            <div class="control-group">
+              <div class="control-label">
+                <span>🖼️ Ảnh / Video Minh Họa B-Roll (tùy chọn)</span>
+                <button type="button" class="chip-btn" id="btnPickBrollUpload" style="padding:3px 9px; font-size:11px;">+ Nạp B-Roll</button>
+              </div>
+              <input type="file" id="brollFileInput" accept="video/*,image/*" multiple style="display:none;" />
+              <select class="select" id="brainBrollSelect" multiple size="2" style="min-height:58px;">
+                <option value="">✨ Để trống = AI tự vẽ &amp; chèn B-Roll minh họa</option>
+              </select>
+            </div>
+
+            <div class="control-group">
               <div class="control-label"><span>🎙️ Khi video không có lời thoại (VD: quay quần áo chỉ có nhạc)</span></div>
               <select class="select" id="brainVoiceoverMode">
                 <option value="auto">🧠 Bộ Não tự quyết (tự thêm lời đọc AI nếu video câm)</option>
                 <option value="yes">✅ Luôn thêm lời đọc AI tiếng Việt (Voiceover)</option>
                 <option value="no">🔇 Không thêm lời — chỉ cắt ghép, hiệu ứng & nhạc nền</option>
               </select>
+            </div>
+
+            <div class="director-toggles-grid">
+              <label class="toggle-row" style="margin:0;">
+                <span>🎞️ Chèn B-Roll minh họa</span>
+                <input type="checkbox" id="brainEnableBroll" checked />
+              </label>
+              <label class="toggle-row" style="margin:0;">
+                <span>🔍 Punch-In 118% nhấn mạnh</span>
+                <input type="checkbox" id="brainEnablePunchIn" checked />
+              </label>
+              <label class="toggle-row" style="margin:0;">
+                <span>🔊 SFX Whoosh / Pop</span>
+                <input type="checkbox" id="brainEnableSfx" checked />
+              </label>
+              <label class="toggle-row" style="margin:0;">
+                <span>🏷️ End-Card Thương Hiệu</span>
+                <input type="checkbox" id="brainEnableLogoCard" />
+              </label>
+            </div>
+
+            <div class="glass-panel style-cloner-box">
+              <div class="control-label" style="margin-bottom:6px;">
+                <span>🧬 Học &amp; Sao Chép Style Từ Video Mẫu</span>
+              </div>
+              <div style="display:flex; gap:8px; align-items:center;">
+                <select class="select" id="brainCloneSelect" style="flex:1;">
+                  <option value="">Chọn video mẫu trong kho upload...</option>
+                </select>
+                <button type="button" class="btn btn-secondary" id="btnBrainCloneStyle" style="white-space:nowrap; padding:8px 12px; font-size:12px;">
+                  🧬 Học Style
+                </button>
+              </div>
+              <div id="brainCloneStatus" style="font-size:11.5px; color:var(--cyan-400); margin-top:4px; display:none;"></div>
             </div>
 
             <div class="toggle-row">
@@ -593,6 +667,13 @@
 
             <!-- Pane 1: Group A (Transitions) & Group B (Video Effects) -->
             <div class="inspector-pane active" data-pane="fx">
+              <div class="glass-panel" style="padding:10px 12px; margin-bottom:10px; border:1px solid rgba(56,189,248,0.3); border-radius:10px;">
+                <label class="toggle-row" style="margin:0; font-size:12.5px; font-weight:700; color:var(--cyan-400);">
+                  <span>🎬 Chế độ Đạo Diễn AI (Auto B-Roll + Punch-In + SFX)</span>
+                  <input type="checkbox" id="edEnableDirector" checked />
+                </label>
+              </div>
+
               <div class="capcut-sec-label">A. TRANSITION — CHUYỂN CẢNH (tối đa 1–2 kiểu)</div>
               <div class="control-group">
                 <div class="control-label"><span>Chuyển cảnh chính</span></div>

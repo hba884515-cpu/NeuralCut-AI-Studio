@@ -6,13 +6,15 @@ const { URL } = require('url');
 const { saveGeminiApiKey, getKeyStatus } = require('./envStore');
 const { probeVideo, detectKeepSegments, extractAudioMp3, ffmpegPath } = require('./mediaProbe');
 const { transcribeAudioWithGemini, buildSegmentsFromText } = require('./aiSubtitles');
-const { ensureBuiltInBgms, synthesizeVietnameseVoiceover, measureAndPlanWithBrain } = require('./aiBrain');
+const { ensureBuiltInBgms, synthesizeVietnameseVoiceover, measureAndPlanWithBrain, analyzeReferenceStyle } = require('./aiBrain');
+const { ensureBuiltInSfx } = require('./sfxEngine');
 const { runAutoEditJob } = require('./videoRenderer');
 const { COOKIE_NAME, SESSION_TTL_MS, getSessionFromRequest, loginUser, registerUser, logoutSession } = require('./authStore');
 
 const PORT = Number(process.env.PORT || 3950);
 const UPLOADS_DIR = path.join(__dirname, 'uploads');
 const BGM_DIR = path.join(__dirname, 'bgm');
+const SFX_DIR = path.join(__dirname, 'sfx');
 const OUTPUTS_DIR = path.join(__dirname, 'outputs');
 const WORK_DIR = path.join(__dirname, 'work');
 const PUBLIC_DIR = path.join(__dirname, 'public');
@@ -20,7 +22,7 @@ const DATA_DIR = path.join(__dirname, 'data');
 const PROJECTS_PATH = path.join(DATA_DIR, 'projects.json');
 const SAMPLES_ROOT = path.resolve(__dirname, '..');
 
-for (const dir of [UPLOADS_DIR, BGM_DIR, OUTPUTS_DIR, WORK_DIR, PUBLIC_DIR, DATA_DIR]) {
+for (const dir of [UPLOADS_DIR, BGM_DIR, SFX_DIR, OUTPUTS_DIR, WORK_DIR, PUBLIC_DIR, DATA_DIR]) {
   if (!fs.existsSync(dir)) fs.mkdirSync(dir, { recursive: true });
 }
 
@@ -505,10 +507,32 @@ const server = http.createServer(async (req, res) => {
         return sendJson(res, 400, { ok: false, error: 'Chưa tìm thấy tệp media để Bộ Não AI đo lường.' });
       }
       await ensureBuiltInBgms(BGM_DIR);
+      const directorMode = String(body.directorMode || 'auto');
+      const brollNames = Array.isArray(body.brollNames) ? body.brollNames.map((n) => path.basename(String(n || ''))).filter(Boolean) : [];
       const tempDir = path.join(WORK_DIR, `BRAIN_MEASURE_${Date.now()}`);
       try {
-        const resBrain = await measureAndPlanWithBrain({ inputPath, workDir: tempDir, bgmDir: BGM_DIR });
+        const resBrain = await measureAndPlanWithBrain({ inputPath, workDir: tempDir, bgmDir: BGM_DIR, directorMode, brollNames });
         return sendJson(res, 200, { ok: true, inputName, ...resBrain });
+      } finally {
+        try { fs.rmSync(tempDir, { recursive: true, force: true }); } catch (_) {}
+      }
+    } catch (err) {
+      return sendJson(res, 400, { ok: false, error: err.message });
+    }
+  }
+
+  if (pathname === '/api/brain/clone-style' && req.method === 'POST') {
+    try {
+      const body = await readJsonBody(req);
+      const inputName = path.basename(String(body.inputName || body.referenceName || ''));
+      const inputPath = path.join(UPLOADS_DIR, inputName);
+      if (!inputName || !fs.existsSync(inputPath)) {
+        return sendJson(res, 400, { ok: false, error: 'Chưa tìm thấy video mẫu để học phong cách.' });
+      }
+      const tempDir = path.join(WORK_DIR, `STYLE_CLONE_${Date.now()}`);
+      try {
+        const dna = await analyzeReferenceStyle({ inputPath, workDir: tempDir });
+        return sendJson(res, 200, { ok: true, inputName, dna, style: dna });
       } finally {
         try { fs.rmSync(tempDir, { recursive: true, force: true }); } catch (_) {}
       }
@@ -526,6 +550,12 @@ const server = http.createServer(async (req, res) => {
         return sendJson(res, 400, { ok: false, error: 'Vui lòng tải lên hoặc chọn video trước khi kích hoạt Bộ Não AI.' });
       }
 
+      const brollNames = Array.isArray(body.brollNames)
+        ? body.brollNames.map((n) => path.basename(String(n || ''))).filter((n) => n && n !== inputName && fs.existsSync(path.join(UPLOADS_DIR, n)))
+        : [];
+      const userBrollPaths = brollNames.map((n) => path.join(UPLOADS_DIR, n));
+      const directorMode = String(body.directorMode || 'auto');
+
       const stem = path.parse(inputName).name.slice(0, 32);
       const outputName = `brain_${stem}_${Date.now()}.mp4`;
       const outputPath = path.join(OUTPUTS_DIR, outputName);
@@ -538,8 +568,8 @@ const server = http.createServer(async (req, res) => {
         status: 'running',
         brainPhase: 'vision',
         brainPlan: body.planOverride || null,
-        progressText: '🧠 Bộ Não AI đang quan sát khung hình & lắng nghe âm thanh...',
-        logs: ['🧠 Kích hoạt Bộ Não AI Tự Hành...'],
+        progressText: '🧠 Bộ Não AI đang quan sát khung hình & lập kịch bản Storyboard...',
+        logs: ['🧠 Kích hoạt Đạo Diễn Bộ Não AI Tự Hành...'],
         outputName,
         result: null,
         error: null,
@@ -555,17 +585,24 @@ const server = http.createServer(async (req, res) => {
 
       (async () => {
         await ensureBuiltInBgms(BGM_DIR);
+        await ensureBuiltInSfx(SFX_DIR);
         let brainData;
-        if (body.planOverride && body.planOverride.category) {
+        if (body.planOverride && body.planOverride.category && body.planOverride.storyboard) {
           const probe = await probeVideo(inputPath);
           brainData = { probe, plan: body.planOverride, source: 'confirmed_plan' };
-          pushLog('📋 Đã nhận phương án đã duyệt — tiến hành thực thi ngay...', 'planning');
+          pushLog('📋 Đã nhận kịch bản Storyboard đã duyệt — tiến hành thực thi ngay...', 'planning');
         } else {
-          pushLog('👁️ Đang quét khung hình & đo lường ngữ cảnh bằng Gemini Vision...', 'vision');
-          brainData = await measureAndPlanWithBrain({ inputPath, workDir: path.join(jobWorkDir, 'measure'), bgmDir: BGM_DIR });
+          pushLog('👁️ Đang quét khung hình, đo độ đơn điệu & lập kịch bản B-Roll...', 'vision');
+          brainData = await measureAndPlanWithBrain({
+            inputPath,
+            workDir: path.join(jobWorkDir, 'measure'),
+            bgmDir: BGM_DIR,
+            directorMode,
+            brollNames
+          });
           jobState.brainPlan = brainData.plan;
           pushLog(
-            `🎯 Đo lường: ${brainData.plan.categoryLabel} (${brainData.plan.confidence}%) — ${brainData.plan.detectedSubject}`,
+            `🎯 Đo lường: ${brainData.plan.categoryLabel} (${brainData.plan.simplicityScoreBefore}→${brainData.plan.proScoreAfter}/10) — Mode: ${brainData.plan.directorMode}`,
             'planning'
           );
         }
@@ -592,7 +629,7 @@ const server = http.createServer(async (req, res) => {
             voiceSegments = buildSegmentsFromText(customScript, voInfo.durationSec);
           }
         } else if (voiceSegments.length === 0 && plan.hookTitle) {
-          pushLog('🔇 Giữ nguyên âm thanh gốc theo cấu hình.', 'effects');
+          pushLog('🔊 Giữ nguyên âm thanh gốc & đồng bộ hiệu ứng SFX.', 'effects');
         }
 
         const bgmFile = body.bgmName ? path.basename(String(body.bgmName)) : (plan.bgmMood || '');
@@ -610,9 +647,9 @@ const server = http.createServer(async (req, res) => {
           fastPreset: body.fastPreset !== false,
           autoCutSilence: true,
           autoSceneBeat: true,
-          transitionStyle: plan.transitionStyle || 'fade',
+          transitionStyle: plan.transitionStyle || 'zoom',
           secondaryTransition: plan.secondaryTransition || 'none',
-          videoEffect: plan.videoEffect || 'none',
+          videoEffect: plan.videoEffect || 'sharpen',
           motionStyle: plan.motionStyle || 'pulse_zoom',
           backdropTheme: plan.backdropTheme || 'cyber_neon',
           vignette: plan.videoEffect === 'vignette',
@@ -630,9 +667,17 @@ const server = http.createServer(async (req, res) => {
           bgmPath,
           bgmVolume: shouldAddVoiceover ? 0.14 : 0.22,
           voiceVolume: 1.15,
-          voiceoverPath
+          voiceoverPath,
+          storyboard: plan.storyboard || null,
+          enableDirector: body.enableDirector !== false,
+          enableBroll: body.enableBroll !== false,
+          enablePunchIn: body.enablePunchIn !== false,
+          enableSfx: body.enableSfx !== false,
+          enableLogoEndCard: body.enableLogoEndCard !== undefined ? Boolean(body.enableLogoEndCard) : Boolean(plan.logoEndCard),
+          userBrollPaths,
+          sfxDir: SFX_DIR
         }, (msg) => {
-          const ph = msg.includes('ghép') || msg.includes('cắt') ? 'cutting' : msg.includes('render') ? 'effects' : null;
+          const ph = msg.includes('B-Roll') || msg.includes('ghép') || msg.includes('cắt') ? 'cutting' : msg.includes('render') ? 'effects' : null;
           pushLog(msg, ph);
         });
 
@@ -651,7 +696,8 @@ const server = http.createServer(async (req, res) => {
           brainPlan: plan,
           appliedRatio: finalRatio,
           usedVoiceover: Boolean(voiceoverPath),
-          usedBgm: bgmPath ? path.basename(bgmPath) : ''
+          usedBgm: bgmPath ? path.basename(bgmPath) : '',
+          brollCount: resData.brollCount || 0
         };
       })().catch(err => {
         const cleanErr = String(err && err.message ? err.message : 'Lỗi Bộ Não AI tự hành').replace(/\s+/g, ' ').trim().slice(0, 240);
@@ -714,6 +760,29 @@ const server = http.createServer(async (req, res) => {
           if (!manualSubText.trim()) manualSubText = voText;
         }
 
+        const enableDirector = Boolean(body.enableDirector);
+        const brollNames = Array.isArray(body.brollNames) ? body.brollNames.map(n => path.basename(String(n || ''))).filter(Boolean) : [];
+        const userBrollPaths = brollNames
+          .map(n => path.join(UPLOADS_DIR, n))
+          .filter(p => fs.existsSync(p));
+
+        let directorStoryboard = body.storyboardOverride || null;
+        let autoHook = body.hookText || '';
+        if (enableDirector && !directorStoryboard && body.autoDirectorPlan !== false) {
+          pushLog('🎬 Đạo Diễn AI đang lập Storyboard cắt cảnh & B-Roll cho Trình Chỉnh Sửa...');
+          try {
+            const dirPlan = await measureAndPlanWithBrain({
+              inputPath,
+              workDir: path.join(jobWorkDir, 'plan_probe'),
+              bgmDir: BGM_DIR,
+              directorMode: body.directorMode || 'auto',
+              brollNames
+            });
+            directorStoryboard = dirPlan?.plan?.storyboard || dirPlan?.storyboard || null;
+            if (!autoHook && dirPlan?.plan?.hookTitle) autoHook = dirPlan.plan.hookTitle;
+          } catch (_) {}
+        }
+
         const resData = await runAutoEditJob({
           inputPath,
           outputPath,
@@ -747,12 +816,20 @@ const server = http.createServer(async (req, res) => {
           subtitlePosition: body.subtitlePosition || 'bottom',
           titleAnim: body.titleAnim || 'pop_bounce',
           stickerBadge: body.stickerBadge || 'none',
-          hookText: body.hookText || '',
+          hookText: autoHook,
           watermarkText: body.watermarkText || '',
           bgmPath,
           bgmVolume: Number(body.bgmVolume) || 0.16,
           voiceVolume: Number(body.voiceVolume) || 1.05,
-          voiceoverPath
+          voiceoverPath,
+          storyboard: directorStoryboard,
+          enableDirector,
+          enableBroll: body.enableBroll !== false,
+          enablePunchIn: body.enablePunchIn !== false,
+          enableSfx: body.enableSfx !== false,
+          enableLogoEndCard: Boolean(body.enableLogoEndCard),
+          userBrollPaths,
+          sfxDir: SFX_DIR
         }, pushLog);
 
         jobState.status = 'done';
@@ -765,7 +842,8 @@ const server = http.createServer(async (req, res) => {
           hookTitle: resData.hookTitle,
           socialCaption: resData.socialCaption,
           segments: resData.segments,
-          aiWarning: resData.aiWarning
+          aiWarning: resData.aiWarning,
+          brollCount: resData.brollCount || 0
         };
       })().catch(err => {
         const cleanErr = String(err && err.message ? err.message : 'Lỗi render video').replace(/\s+/g, ' ').trim().slice(0, 240);
@@ -822,4 +900,5 @@ const HOST = process.env.HOST || '0.0.0.0';
 server.listen(PORT, HOST, () => {
   console.log(`🎬 Auto Video Editor Studio đang chạy tại: http://${HOST === '0.0.0.0' ? '127.0.0.1' : HOST}:${PORT}`);
   ensureBuiltInBgms(BGM_DIR).catch(() => {});
+  ensureBuiltInSfx(SFX_DIR).catch(() => {});
 });

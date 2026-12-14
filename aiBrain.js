@@ -205,23 +205,189 @@ async function synthesizeVietnameseVoiceover(text, outMp3Path, workDir) {
   };
 }
 
-function buildFallbackBrainPlan({ probe, silenceInfo, isImage }) {
+function normalizeStoryboardBeats(rawBeats, rawCallouts, probe, directorMode, detectedSubject, isImage) {
+  const dur = Math.max(3.5, Number(probe?.durationSec) || 6);
+  const mode = ['review_broll', 'pip_expert', 'montage_fast'].includes(directorMode)
+    ? directorMode
+    : 'review_broll';
+
+  let brollBeats = Array.isArray(rawBeats)
+    ? rawBeats
+        .map((b, i) => {
+          const st = Math.max(1.2, Math.min(dur - 1.6, Number(b.startSec) || 0));
+          const bDur = Math.max(1.5, Math.min(3.4, Number(b.durationSec) || 2.3));
+          const safeDur = Math.min(bDur, Math.max(1.2, dur - st - 0.6));
+          return {
+            startSec: +st.toFixed(2),
+            durationSec: +safeDur.toFixed(2),
+            topic: String(b.topic || `Minh họa ${i + 1}`).trim(),
+            imagePrompt: String(b.imagePrompt || b.topic || detectedSubject || 'Modern cinematic product highlight').trim(),
+            calloutTop: String(b.calloutTop || '').trim(),
+            calloutGold: String(b.calloutGold || '').trim(),
+            layout: mode === 'pip_expert' ? 'pip_corner' : (b.layout === 'pip_corner' ? 'pip_corner' : 'fullscreen'),
+            transitionIn: b.transitionIn || (mode === 'montage_fast' ? 'whip_pan' : 'zoom'),
+            transitionOut: b.transitionOut || 'fade',
+            userAssetIndex: typeof b.userAssetIndex === 'number' ? b.userAssetIndex : null
+          };
+        })
+        .filter((b) => b.durationSec >= 1.2)
+        .sort((a, b) => a.startSec - b.startSec)
+    : [];
+
+  // Deduplicate overlapping B-Roll beats (keep >= 1.2s gap between B-Rolls)
+  const nonOverlapping = [];
+  for (const b of brollBeats) {
+    const prev = nonOverlapping[nonOverlapping.length - 1];
+    if (!prev || b.startSec >= prev.startSec + prev.durationSec + 1.0) {
+      nonOverlapping.push(b);
+    }
+  }
+  brollBeats = nonOverlapping.slice(0, 3);
+
+  if (brollBeats.length === 0 && !isImage) {
+    if (dur >= 24) {
+      brollBeats = [
+        {
+          startSec: +(dur * 0.22).toFixed(2),
+          durationSec: 2.4,
+          topic: 'Cảnh minh họa bối cảnh chính',
+          imagePrompt: `${detectedSubject}, cinematic commercial visual, ultra crisp`,
+          calloutTop: 'ĐIỂM NHẤN',
+          calloutGold: 'NỔI BẬT',
+          layout: mode === 'pip_expert' ? 'pip_corner' : 'fullscreen',
+          transitionIn: 'zoom',
+          transitionOut: 'whip_pan',
+          userAssetIndex: 0
+        },
+        {
+          startSec: +(dur * 0.56).toFixed(2),
+          durationSec: 2.5,
+          topic: 'Minh họa giá trị & chi tiết',
+          imagePrompt: `${detectedSubject}, close up luxury studio visual with glowing lighting`,
+          calloutTop: 'GIÁ TRỊ',
+          calloutGold: 'CHUYÊN NGHIỆP',
+          layout: mode === 'pip_expert' ? 'pip_corner' : 'fullscreen',
+          transitionIn: 'whip_pan',
+          transitionOut: 'fade',
+          userAssetIndex: 1
+        }
+      ];
+    } else if (dur >= 5.0) {
+      brollBeats = [
+        {
+          startSec: +(dur * 0.34).toFixed(2),
+          durationSec: +(Math.min(2.2, dur * 0.30)).toFixed(2),
+          topic: 'Minh họa điểm nhấn',
+          imagePrompt: `${detectedSubject}, sleek commercial visual, glowing futuristic details`,
+          calloutTop: 'TRỌNG TÂM',
+          calloutGold: 'NỔI BẬT',
+          layout: mode === 'pip_expert' ? 'pip_corner' : 'fullscreen',
+          transitionIn: 'zoom',
+          transitionOut: 'fade',
+          userAssetIndex: 0
+        }
+      ];
+    }
+  }
+
+  let keywordCallouts = Array.isArray(rawCallouts)
+    ? rawCallouts
+        .map((c) => {
+          const st = Math.max(0.2, Math.min(dur - 1.0, Number(c.startSec) || 0.4));
+          const en = Math.min(dur - 0.1, Math.max(st + 1.1, Number(c.endSec) || st + 2.0));
+          return {
+            startSec: +st.toFixed(2),
+            endSec: +en.toFixed(2),
+            topLine: String(c.topLine || '').trim(),
+            goldHighlight: String(c.goldHighlight || '').trim(),
+            sfx: ['pop', 'ding', 'impact'].includes(c.sfx) ? c.sfx : 'pop'
+          };
+        })
+        .filter((c) => c.topLine || c.goldHighlight)
+        .slice(0, 4)
+    : [];
+
+  if (keywordCallouts.length === 0) {
+    keywordCallouts = [
+      {
+        startSec: 0.4,
+        endSec: +Math.min(dur, 2.8).toFixed(2),
+        topLine: 'ĐIỂM NHẤN CHÍNH',
+        goldHighlight: mode === 'montage_fast' ? 'XU HƯỚNG 2026' : 'XEM NGAY',
+        sfx: 'impact'
+      }
+    ];
+    if (brollBeats[0]) {
+      keywordCallouts.push({
+        startSec: brollBeats[0].startSec,
+        endSec: +(brollBeats[0].startSec + brollBeats[0].durationSec).toFixed(2),
+        topLine: brollBeats[0].calloutTop || 'MINH HỌA',
+        goldHighlight: brollBeats[0].calloutGold || 'TRỰC QUAN',
+        sfx: 'pop'
+      });
+    }
+  }
+
+  // Generate rhythmic Punch-In zoom beats between B-Rolls so main shot never feels static
+  const punchInBeats = [];
+  const stepSec = mode === 'montage_fast' ? 2.2 : 4.2;
+  for (let t = 3.2; t < dur - 2.0; t += stepSec * 2) {
+    const pStart = +t.toFixed(2);
+    const pEnd = +Math.min(dur - 0.5, t + stepSec * 0.85).toFixed(2);
+    const overlapsBroll = brollBeats.some((b) => pStart < b.startSec + b.durationSec + 0.4 && pEnd > b.startSec - 0.4);
+    if (!overlapsBroll && pEnd - pStart >= 1.2) {
+      punchInBeats.push({ startSec: pStart, endSec: pEnd, scale: 1.18 });
+    }
+  }
+
+  // Build synchronized SFX cue timeline
+  const sfxCues = [{ timeSec: 0.05, type: 'impact', label: 'Mở màn Hook 3s' }];
+  for (const b of brollBeats) {
+    sfxCues.push({ timeSec: Math.max(0.1, +(b.startSec - 0.08).toFixed(2)), type: 'whoosh', label: `Vào B-Roll: ${b.topic}` });
+    sfxCues.push({ timeSec: Math.max(0.2, +(b.startSec + b.durationSec - 0.1).toFixed(2)), type: 'whoosh', label: 'Quay lại video chính' });
+  }
+  for (const c of keywordCallouts) {
+    if (c.startSec > 0.35) {
+      sfxCues.push({ timeSec: c.startSec, type: c.sfx || 'pop', label: `Callout: ${c.goldHighlight || c.topLine}` });
+    }
+  }
+
+  return {
+    directorMode: mode,
+    brollBeats,
+    punchInBeats,
+    keywordCallouts,
+    sfxCues: sfxCues.slice(0, 12)
+  };
+}
+
+function buildFallbackBrainPlan({ probe, silenceInfo, isImage, directorMode = 'auto' }) {
   const portrait = (probe.height || 0) >= (probe.width || 0);
   const ratio = portrait ? '9:16' : '16:9';
   const hasSpeech = Boolean(probe.hasAudio && !isImage);
+  const resolvedDirector = ['review_broll', 'pip_expert', 'montage_fast'].includes(directorMode)
+    ? directorMode
+    : (hasSpeech ? 'review_broll' : 'montage_fast');
+
   const effectPreset = portrait ? 'commercial' : 'cinematic';
-  const transitionStyle = portrait ? 'zoom' : 'fade';
+  const transitionStyle = resolvedDirector === 'montage_fast' ? 'whip_pan' : (portrait ? 'zoom' : 'fade');
   const secondaryTransition = portrait ? 'match_cut' : 'none';
   const videoEffect = isImage ? 'lens_flare' : portrait ? 'sharpen' : 'film_grain';
   const titleAnim = portrait ? 'pop_bounce' : 'fade_smooth';
   const stickerBadge = portrait ? 'hot_trend' : 'none';
+  const detectedSubject = isImage ? 'Ảnh sản phẩm / Chủ thể tĩnh' : 'Video nội dung cần dựng chuyên nghiệp';
+  const sb = normalizeStoryboardBeats([], [], probe, resolvedDirector, detectedSubject, isImage);
 
   return {
     category: 'product_sales',
-    categoryLabel: hasSpeech ? 'Chia sẻ / Giới thiệu Nội dung' : 'Trình diễn Hình ảnh / Sản phẩm',
-    detectedSubject: isImage ? 'Ảnh sản phẩm / Chủ thể tĩnh' : 'Video nội dung cần dựng tự động',
-    confidence: 80,
+    categoryLabel: hasSpeech ? 'Review / Thuyết Trình Có Minh Họa' : 'Montage Sản Phẩm Nhịp Nhanh',
+    detectedSubject,
+    confidence: 84,
     hasSpeech,
+    directorMode: resolvedDirector,
+    simplicityScoreBefore: 3.4,
+    proScoreAfter: 9.1,
+    simplicityAudit: 'Video gốc chỉ có 1 góc máy tĩnh xuyên suốt, chưa có ảnh minh họa B-Roll, chữ nhấn từ khóa hay hiệu ứng âm thanh SFX.',
     recommendedRatio: ratio,
     ratioReason: portrait
       ? 'Video có khung dọc tự nhiên, khuyến nghị 9:16 chuẩn TikTok & Reels.'
@@ -238,36 +404,34 @@ function buildFallbackBrainPlan({ probe, silenceInfo, isImage }) {
     subTheme: 'neon_cyan',
     titleAnim,
     stickerBadge,
-    effectReasoning: portrait
-      ? 'Khung dọc TikTok hợp chuyển cảnh Zoom + Match Cut, hiệu ứng Sharpen sắc nét và màu Commercial rực rỡ.'
-      : 'Khung ngang hợp chuyển cảnh Fade/Dissolve cảm xúc, hạt Film Grain nhẹ và màu Cinematic điện ảnh.',
+    logoEndCard: resolvedDirector === 'montage_fast',
+    effectReasoning: `Chế độ Đạo Diễn ${resolvedDirector}: chèn ${sb.brollBeats.length} cảnh minh họa B-Roll + ${sb.punchInBeats.length} nhịp Punch-In + ${sb.sfxCues.length} điểm âm thanh SFX.`,
     hookTitle: 'Nổi Bật Điểm Nhấn Ngay Hôm Nay',
-    socialCaption: 'Video được dựng tự động bởi Bộ Não NeuralCut AI Studio #NeuralCutAI #AutoEdit',
+    socialCaption: 'Video được dựng bởi Đạo Diễn Bộ Não NeuralCut AI Studio #NeuralCutAI #AutoEdit',
     bgmMood: 'cyber_ai_pulse.mp3',
     needsVoiceover: !hasSpeech,
     voiceoverReason: hasSpeech
-      ? 'Video đã có âm thanh/giọng nói gốc, giữ nguyên lời nói và lọc khoảng lặng.'
+      ? 'Video đã có âm thanh/giọng nói gốc, giữ nguyên lời nói và ghép B-Roll đồng bộ.'
       : 'Video chưa có lời thoại — Khuyến nghị thêm giọng đọc AI tiếng Việt để giữ chân người xem.',
     voiceoverScript: hasSpeech
       ? ''
       : 'Khám phá điểm nhấn nổi bật ngay hôm nay, thiết kế ấn tượng và tối ưu trải nghiệm cho bạn.',
     segments: [],
+    storyboard: sb,
     reasoningSteps: [
-      `Đã quét thông số khung hình ${probe.width}x${probe.height} (${probe.durationSec}s).`,
-      `Phát hiện ${silenceInfo.silenceCount} khoảng lặng (${silenceInfo.removedSec}s có thể cắt gọn).`,
-      `Phân biệt 4 nhóm: Transition (${transitionStyle}), Video Effect (${videoEffect}), Color (${effectPreset}), Motion Graphics (${titleAnim}).`,
-      hasSpeech
-        ? 'Nhận thấy video có luồng âm thanh -> Lọc khoảng lặng + phụ đề AI.'
-        : 'Video không có giọng nói -> Khuyến nghị Voiceover AI + nhạc nền tự động.'
+      `Đánh giá độ đơn điệu gốc: 3.4/10 (${probe.width}x${probe.height}, ${probe.durationSec}s) -> Nâng cấp lên 9.1/10.`,
+      `Chọn chế độ Đạo Diễn [${resolvedDirector}] với ${sb.brollBeats.length} điểm chèn minh họa B-Roll + quay lại cảnh chính.`,
+      `Thêm ${sb.punchInBeats.length} nhịp Punch-In cận mặt & ${sb.keywordCallouts.length} thẻ chữ Vàng-Trắng nổi bật.`,
+      `Đồng bộ ${sb.sfxCues.length} điểm âm thanh SFX (Impact, Whoosh, Pop) khớp chuyển cảnh.`
     ]
   };
 }
 
 /**
- * Multimodal AI Brain: observes keyframes + audio together, classifies content & product,
- * recommends ratio and voiceover script, and prepares an autonomous CapCut-grade 4-pillar Edit Plan.
+ * Multimodal AI Brain Director: inspects video frames + audio, audits simplicity,
+ * builds a full CapCut Storyboard (B-Roll cutaways, PiP, Punch-Ins, 2-tone Callouts, SFX).
  */
-async function measureAndPlanWithBrain({ inputPath, workDir, bgmDir = '' }) {
+async function measureAndPlanWithBrain({ inputPath, workDir, bgmDir = '', directorMode = 'auto', brollNames = [] }) {
   if (!fs.existsSync(workDir)) fs.mkdirSync(workDir, { recursive: true });
   const isImage = /\.(png|jpe?g|webp)$/i.test(inputPath);
 
@@ -297,45 +461,32 @@ async function measureAndPlanWithBrain({ inputPath, workDir, bgmDir = '' }) {
 
   const apiKey = getGeminiApiKey();
   if (!apiKey) {
-    const fb = buildFallbackBrainPlan({ probe, silenceInfo, isImage });
+    const fb = buildFallbackBrainPlan({ probe, silenceInfo, isImage, directorMode });
     return { probe, silenceInfo, plan: fb, source: 'heuristic_no_key' };
   }
 
   const ai = new GoogleGenAI({ apiKey });
   const inputBlocks = [];
+  const brollListText = Array.isArray(brollNames) && brollNames.length > 0
+    ? `Người dùng có đính kèm ${brollNames.length} tệp minh họa riêng: ${brollNames.map((n, i) => `[${i}] ${n}`).join(', ')}. Hãy gán userAssetIndex phù hợp nếu khớp nội dung!`
+    : 'Người dùng chỉ nạp 1 video chính: hãy viết imagePrompt tiếng Anh chi tiết để AI tự tạo ảnh minh họa B-Roll sắc nét khớp từng câu nói!';
 
   const prompt = [
-    'Bạn là BỘ NÃO ĐẠO DIỄN & DỰNG VIDEO AI chuẩn CapCut Pro.',
-    'Hãy QUAN SÁT CÁC KHUNG HÌNH đính kèm và NGHE ÂM THANH (nếu có) như một con người thực thụ để phân tích nội dung và tự quyết định bộ thông số dựng chuyên nghiệp nhất.',
-    `Thông số thô: ${probe.width}x${probe.height}, thời lượng ${probe.durationSec}s, hasAudio=${probe.hasAudio}, isImage=${isImage}.`,
-    'NGUYÊN TẮC QUAN TRỌNG: Không nhồi nhét tất cả hiệu ứng vào một video! Chỉ chọn tối đa 1–2 kiểu Transition nhất quán xuyên suốt + 1 Video Effect phù hợp + 1 Color Grading + Motion Graphics ăn khớp nội dung.',
-    'NHIỆM VỤ BẮT BUỘC:',
-    '1. Xác định category trong ["fashion_sales", "product_sales", "education", "entertainment", "tech_news", "vlog_lifestyle"].',
-    '2. Mô tả detectedSubject cụ thể bằng tiếng Việt (VD: "Bán hàng Thời trang: Áo thun nữ", "Review công nghệ / AI", "Video kể chuyện cảm xúc"...).',
-    '3. Xác định hasSpeech (true/false) dựa trên luồng âm thanh thực tế.',
-    '4. Khuyến nghị recommendedRatio ("9:16", "16:9", "1:1") và ratioReason.',
-    '5. Quyết định đủ 4 NHÓM CHỨC NĂNG CAPCUT:',
-    '   - [A] TRANSITIONS (chỉ chọn 1–2 kiểu nhất quán):',
-    '     * transitionStyle: "fade" (kể chuyện/cảm xúc) | "zoom" (quảng cáo/TikTok) | "motion_blur" (nhanh/năng động) | "glitch" (công nghệ/gaming/trailer) | "whip_pan" (chuyển động mạnh) | "light_leak" (nghệ thuật/hoài niệm) | "wipe_slide" | "mask_transition" | "spin" | "blur" | "3d_flip" | "pull_in" | "pull_out" | "black_fade" | "white_flash" | "circle_reveal" | "match_cut"',
-    '     * secondaryTransition: "none" hoặc 1 kiểu bổ trợ cùng tông (VD "match_cut" hoặc "white_flash")',
-    '   - [B] VIDEO EFFECTS (hiệu ứng trong cảnh — chọn đúng 1 hiệu ứng chủ đạo hợp cảnh nhất):',
-    '     * videoEffect: "none" | "slow_motion" (chậm cảm xúc) | "speed_ramp" (nhanh-chậm năng động) | "camera_shake" (hành động/gaming) | "lens_flare" (ánh sáng/thời trang/nghệ thuật) | "film_grain" (điện ảnh/hoài cổ) | "rgb_split" (công nghệ/glitch) | "glow_bloom" (làm đẹp/luxury) | "vignette" (tập trung chủ thể) | "blur" | "sharpen" (sản phẩm/quảng cáo nét) | "vhs" (retro) | "light_rays" | "particle_depth"',
-    '   - [C] FILTERS / COLOR GRADING (8 phong cách màu chuẩn):',
-    '     * effectPreset: "cinematic" (điện ảnh) | "warm" (ấm áp) | "cool" (lạnh công nghệ) | "vintage" (hoài cổ) | "film" (màu phim Kodak) | "documentary" (tự nhiên chân thực) | "luxury" (sang trọng) | "commercial" (quảng cáo sản phẩm sáng nét)',
-    '   - [D] MOTION GRAPHICS & STYLE:',
-    '     * recommendedStyle: "tiktok_viral" | "cinematic_tech" | "podcast_news" | "product_review"',
-    '     * motionStyle: "pulse_zoom" | "smooth_ken_burns" | "none"',
-    '     * titleAnim: "pop_bounce" | "slide_up" | "fade_smooth" | "none"',
-    '     * stickerBadge: "none" | "hot_trend" | "best_seller" | "new_drop" | "sale_deal" | "rec_dot"',
-    '     * subTheme: "neon_cyan" | "tiktok_gold" | "classic_white" | "boxed_dark"',
-    '     * backdropTheme: "cyber_neon" | "warm_luxury" | "dark_clean"',
-    '     * frameStyle: "blur_fit" | "crop_fill"',
-    '     * speed: số thực từ 0.85 đến 1.15',
-    '     * bgmMood: "hot_trend_beat.mp3" | "cyber_ai_pulse.mp3" | "chill_education.mp3"',
-    '     * effectReasoning: 1-2 câu giải thích ngắn vì sao chọn bộ 4 hiệu ứng trên.',
-    '6. Nếu hasSpeech=false, đặt needsVoiceover=true, viết voiceoverScript tiếng Việt tự nhiên 15-28 từ khớp sản phẩm/bối cảnh.',
-    '7. Nếu hasSpeech=true, trích xuất segments phụ đề tiếng Việt chuẩn từng câu (startSec, endSec, text); nếu hasSpeech=false để segments=[].',
-    '8. Trả về reasoningSteps: 4-5 câu ngắn tường thuật lại tư duy chọn hiệu ứng của Bộ Não AI.'
+    'Bạn là ĐẠO DIỄN DỰNG VIDEO AI CHUYÊN NGHIỆP (học theo các video TikTok triệu view chuẩn CapCut Pro).',
+    'Hãy QUAN SÁT KHUNG HÌNH và NGHE ÂM THANH video gốc để chấm điểm "Độ đơn điệu" và lập KỊCH BẢN DỰNG CẢNH (Storyboard) thật WOW!',
+    `Thông số video: ${probe.width}x${probe.height}, thời lượng ${probe.durationSec}s, hasAudio=${probe.hasAudio}, isImage=${isImage}. Chế độ đạo diễn yêu cầu: "${directorMode}".`,
+    brollListText,
+    'NGUYÊN TẮC DỰNG CHUYÊN NGHIỆP:',
+    '- Không để 1 góc máy đứng yên nhàm chán! Cứ vài giây phải có điểm nhấn: nhảy Punch-In cận mặt, thẻ Keyword Callout to 2 màu Trắng+Vàng (giống kiểu "800 m²", "1 mặt bằng THƯƠNG MẠI"), và CẮT SANG CẢNH MINH HỌA (B-Roll) 2–3 giây rồi chuyển cảnh quay lại nhân vật chính!',
+    '- Chỉ dùng 1–2 Transition nhất quán xuyên suốt (không nhồi nhét hỗn loạn).',
+    'TRẢ VỀ ĐẦY ĐỦ JSON:',
+    '1. category trong ["fashion_sales", "product_sales", "education", "entertainment", "tech_news", "vlog_lifestyle"], categoryLabel, detectedSubject.',
+    '2. directorMode: chọn 1 trong ["review_broll", "pip_expert", "montage_fast"] (nếu người dùng đã chỉ định khác "auto", giữ đúng chế độ đó).',
+    '3. simplicityScoreBefore (1.0..6.5), proScoreAfter (8.5..9.8), simplicityAudit (1 câu chẩn đoán độ đơn điệu của video thô).',
+    '4. Thông số 4 nhóm CapCut: transitionStyle, secondaryTransition ("none" hoặc 1 kiểu phụ), videoEffect, effectPreset (8 màu: cinematic|warm|cool|vintage|film|documentary|luxury|commercial), motionStyle, titleAnim (pop_bounce|slide_up|fade_smooth|none), stickerBadge (none|hot_trend|best_seller|new_drop|sale_deal|rec_dot), subTheme, backdropTheme, frameStyle, speed, bgmMood, logoEndCard (boolean).',
+    '5. brollBeats (1–3 mốc chèn cảnh minh họa B-Roll trong [1.5s .. durationSec-1.5s], không trùng nhau): mỗi mốc gồm startSec, durationSec (1.8..2.8), topic (tiếng Việt), imagePrompt (tiếng Anh mô tả cảnh quay/sản phẩm/đồ họa siêu thực để vẽ B-Roll), calloutTop (2-3 chữ trắng), calloutGold (1-2 từ khóa vàng nổi bật), layout ("fullscreen" hoặc "pip_corner"), transitionIn, transitionOut, userAssetIndex (số index hoặc null).',
+    '6. keywordCallouts (2–4 thẻ chữ lớn 2 màu Trắng-Vàng nảy ở các giây đắt giá): startSec, endSec, topLine, goldHighlight, sfx ("pop"|"ding"|"impact").',
+    '7. hasSpeech, needsVoiceover, voiceoverReason, voiceoverScript (15-28 từ nếu video không có lời), segments (phụ đề tiếng Việt từng câu nếu có lời), hookTitle (tiêu đề Hook 3s đầu ngắn gọn ấn tượng), socialCaption, effectReasoning, reasoningSteps (4-5 câu).'
   ].join('\n');
 
   inputBlocks.push({ type: 'text', text: prompt });
@@ -369,6 +520,10 @@ async function measureAndPlanWithBrain({ inputPath, workDir, bgmDir = '' }) {
       categoryLabel: { type: 'string' },
       detectedSubject: { type: 'string' },
       confidence: { type: 'number' },
+      directorMode: { type: 'string' },
+      simplicityScoreBefore: { type: 'number' },
+      proScoreAfter: { type: 'number' },
+      simplicityAudit: { type: 'string' },
       hasSpeech: { type: 'boolean' },
       recommendedRatio: { type: 'string' },
       ratioReason: { type: 'string' },
@@ -384,6 +539,7 @@ async function measureAndPlanWithBrain({ inputPath, workDir, bgmDir = '' }) {
       subTheme: { type: 'string' },
       titleAnim: { type: 'string' },
       stickerBadge: { type: 'string' },
+      logoEndCard: { type: 'boolean' },
       effectReasoning: { type: 'string' },
       hookTitle: { type: 'string' },
       socialCaption: { type: 'string' },
@@ -392,6 +548,39 @@ async function measureAndPlanWithBrain({ inputPath, workDir, bgmDir = '' }) {
       voiceoverReason: { type: 'string' },
       voiceoverScript: { type: 'string' },
       reasoningSteps: { type: 'array', items: { type: 'string' } },
+      brollBeats: {
+        type: 'array',
+        items: {
+          type: 'object',
+          properties: {
+            startSec: { type: 'number' },
+            durationSec: { type: 'number' },
+            topic: { type: 'string' },
+            imagePrompt: { type: 'string' },
+            calloutTop: { type: 'string' },
+            calloutGold: { type: 'string' },
+            layout: { type: 'string' },
+            transitionIn: { type: 'string' },
+            transitionOut: { type: 'string' },
+            userAssetIndex: { type: 'number' }
+          },
+          required: ['startSec', 'durationSec', 'topic', 'imagePrompt', 'layout']
+        }
+      },
+      keywordCallouts: {
+        type: 'array',
+        items: {
+          type: 'object',
+          properties: {
+            startSec: { type: 'number' },
+            endSec: { type: 'number' },
+            topLine: { type: 'string' },
+            goldHighlight: { type: 'string' },
+            sfx: { type: 'string' }
+          },
+          required: ['startSec', 'endSec', 'goldHighlight']
+        }
+      },
       segments: {
         type: 'array',
         items: {
@@ -409,6 +598,10 @@ async function measureAndPlanWithBrain({ inputPath, workDir, bgmDir = '' }) {
       'category',
       'categoryLabel',
       'detectedSubject',
+      'directorMode',
+      'simplicityScoreBefore',
+      'proScoreAfter',
+      'simplicityAudit',
       'hasSpeech',
       'recommendedRatio',
       'ratioReason',
@@ -424,6 +617,8 @@ async function measureAndPlanWithBrain({ inputPath, workDir, bgmDir = '' }) {
       'socialCaption',
       'needsVoiceover',
       'voiceoverReason',
+      'brollBeats',
+      'keywordCallouts',
       'reasoningSteps',
       'segments'
     ]
@@ -462,6 +657,19 @@ async function measureAndPlanWithBrain({ inputPath, workDir, bgmDir = '' }) {
           ? parsed.bgmMood
           : 'hot_trend_beat.mp3';
 
+        const chosenMode = ['review_broll', 'pip_expert', 'montage_fast'].includes(directorMode)
+          ? directorMode
+          : (['review_broll', 'pip_expert', 'montage_fast'].includes(parsed.directorMode) ? parsed.directorMode : 'review_broll');
+
+        const sb = normalizeStoryboardBeats(
+          parsed.brollBeats,
+          parsed.keywordCallouts,
+          probe,
+          chosenMode,
+          parsed.detectedSubject,
+          isImage
+        );
+
         return {
           probe,
           silenceInfo,
@@ -471,14 +679,18 @@ async function measureAndPlanWithBrain({ inputPath, workDir, bgmDir = '' }) {
             categoryLabel: parsed.categoryLabel || parsed.category,
             detectedSubject: parsed.detectedSubject || 'Nội dung video',
             confidence: Math.min(99, Math.max(60, Math.round(Number(parsed.confidence) || 92))),
+            directorMode: chosenMode,
+            simplicityScoreBefore: Math.min(7, Math.max(1.5, Number(parsed.simplicityScoreBefore) || 3.5)),
+            proScoreAfter: Math.min(9.9, Math.max(8.2, Number(parsed.proScoreAfter) || 9.2)),
+            simplicityAudit: String(parsed.simplicityAudit || 'Video gốc thiếu điểm nhấn hình ảnh & B-Roll minh họa.').trim(),
             hasSpeech: Boolean(parsed.hasSpeech),
             recommendedRatio: validRatio,
             ratioReason: parsed.ratioReason || '',
             recommendedStyle: parsed.recommendedStyle || 'tiktok_viral',
             effectPreset: parsed.effectPreset || 'commercial',
-            transitionStyle: parsed.transitionStyle || 'fade',
+            transitionStyle: parsed.transitionStyle || 'zoom',
             secondaryTransition: parsed.secondaryTransition || 'none',
-            videoEffect: parsed.videoEffect || 'none',
+            videoEffect: parsed.videoEffect || 'sharpen',
             motionStyle: parsed.motionStyle || 'pulse_zoom',
             backdropTheme: parsed.backdropTheme || 'cyber_neon',
             frameStyle: parsed.frameStyle || 'blur_fit',
@@ -486,6 +698,7 @@ async function measureAndPlanWithBrain({ inputPath, workDir, bgmDir = '' }) {
             subTheme: parsed.subTheme || 'neon_cyan',
             titleAnim: parsed.titleAnim || 'pop_bounce',
             stickerBadge: parsed.stickerBadge || 'none',
+            logoEndCard: Boolean(parsed.logoEndCard || chosenMode === 'montage_fast'),
             effectReasoning: String(parsed.effectReasoning || '').trim(),
             hookTitle: String(parsed.hookTitle || '').trim(),
             socialCaption: String(parsed.socialCaption || '').trim(),
@@ -494,7 +707,8 @@ async function measureAndPlanWithBrain({ inputPath, workDir, bgmDir = '' }) {
             voiceoverReason: String(parsed.voiceoverReason || '').trim(),
             voiceoverScript: String(parsed.voiceoverScript || '').trim(),
             reasoningSteps: Array.isArray(parsed.reasoningSteps) ? parsed.reasoningSteps : [],
-            segments: cleanSegs
+            segments: cleanSegs,
+            storyboard: sb
           }
         };
       }
@@ -507,13 +721,95 @@ async function measureAndPlanWithBrain({ inputPath, workDir, bgmDir = '' }) {
     probe,
     silenceInfo,
     source: 'heuristic_fallback',
-    plan: buildFallbackBrainPlan({ probe, silenceInfo, isImage })
+    plan: buildFallbackBrainPlan({ probe, silenceInfo, isImage, directorMode })
   };
+}
+
+/**
+ * Extracts reusable Editing DNA (Director Mode, Transitions, Color, Effects) from a TikTok reference video.
+ */
+async function analyzeReferenceStyle({ inputPath, workDir }) {
+  if (!fs.existsSync(workDir)) fs.mkdirSync(workDir, { recursive: true });
+  const probe = await probeVideo(inputPath);
+  const frames = await extractVideoKeyframes(inputPath, workDir, 5);
+  const apiKey = getGeminiApiKey();
+
+  const fallbackDna = {
+    styleName: 'TikTok Pro Reference',
+    directorMode: probe.durationSec < 40 ? 'montage_fast' : 'review_broll',
+    transitionStyle: 'whip_pan',
+    secondaryTransition: 'zoom',
+    videoEffect: 'sharpen',
+    effectPreset: 'commercial',
+    titleAnim: 'pop_bounce',
+    stickerBadge: 'hot_trend',
+    logoEndCard: true,
+    summary: `Học công thức dựng nhịp nhanh từ video mẫu (${probe.width}x${probe.height}, ${probe.durationSec}s): chuyển cảnh Whip Pan + Zoom, màu Commercial & hiệu ứng âm thanh SFX.`
+  };
+
+  if (!apiKey) return fallbackDna;
+
+  try {
+    const ai = new GoogleGenAI({ apiKey });
+    const inputBlocks = [
+      {
+        type: 'text',
+        text: [
+          'Bạn là chuyên gia phân tích phong cách dựng video TikTok (Style Cloning).',
+          `Từ ${frames.length} khung hình trích từ video mẫu (${probe.width}x${probe.height}, ${probe.durationSec}s), hãy rút trích bộ thông số DNA dựng phim:`,
+          '- directorMode: "review_broll" | "pip_expert" | "montage_fast"',
+          '- transitionStyle: "fade"|"zoom"|"motion_blur"|"glitch"|"whip_pan"|"light_leak"|"wipe_slide"|"mask_transition"|"match_cut"',
+          '- secondaryTransition: "none"|"match_cut"|"zoom"|"white_flash"',
+          '- videoEffect: "none"|"speed_ramp"|"camera_shake"|"lens_flare"|"film_grain"|"rgb_split"|"glow_bloom"|"sharpen"',
+          '- effectPreset: "cinematic"|"warm"|"cool"|"vintage"|"film"|"documentary"|"luxury"|"commercial"',
+          '- titleAnim: "pop_bounce"|"slide_up"|"fade_smooth"',
+          '- stickerBadge: "none"|"hot_trend"|"best_seller"|"new_drop"|"sale_deal"|"rec_dot"',
+          '- logoEndCard: boolean',
+          '- styleName: tên phong cách ngắn gọn bằng tiếng Việt',
+          '- summary: tóm tắt 1-2 câu bằng tiếng Việt về công thức đã học từ video mẫu.'
+        ].join('\n')
+      },
+      ...frames.map((fp) => ({
+        type: 'image',
+        data: fs.readFileSync(fp).toString('base64'),
+        mime_type: 'image/jpeg'
+      }))
+    ];
+    const r = await ai.interactions.create({
+      model: 'gemini-3.5-flash-lite',
+      input: inputBlocks,
+      response_format: {
+        type: 'text',
+        mime_type: 'application/json',
+        schema: {
+          type: 'object',
+          properties: {
+            styleName: { type: 'string' },
+            directorMode: { type: 'string' },
+            transitionStyle: { type: 'string' },
+            secondaryTransition: { type: 'string' },
+            videoEffect: { type: 'string' },
+            effectPreset: { type: 'string' },
+            titleAnim: { type: 'string' },
+            stickerBadge: { type: 'string' },
+            logoEndCard: { type: 'boolean' },
+            summary: { type: 'string' }
+          },
+          required: ['styleName', 'directorMode', 'transitionStyle', 'effectPreset', 'summary']
+        }
+      }
+    });
+    const parsed = parseJsonLoose(r && r.output_text);
+    if (parsed && parsed.directorMode) return { ...fallbackDna, ...parsed };
+  } catch (_) {}
+
+  return fallbackDna;
 }
 
 module.exports = {
   ensureBuiltInBgms,
   extractVideoKeyframes,
   synthesizeVietnameseVoiceover,
-  measureAndPlanWithBrain
+  measureAndPlanWithBrain,
+  analyzeReferenceStyle
 };
