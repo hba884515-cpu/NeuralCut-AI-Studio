@@ -229,9 +229,10 @@
           </div>
           <div style="display:flex; gap:8px; flex-wrap:wrap; align-items:center;">
             <div class="subtabs-bar" id="brainLayoutBar" style="margin-bottom:0; padding:4px;">
-              <button type="button" class="mini-hud-btn active" data-board-mode="grid" title="Lưới 2 cột">⊞ Lưới</button>
-              <button type="button" class="mini-hud-btn" data-board-mode="row" title="Xếp thẳng 1 hàng ngang">☰ Thẳng 1 Hàng</button>
-              <button type="button" class="mini-hud-btn" data-board-mode="col" title="Xếp thẳng 1 cột dọc">▥ Thẳng 1 Cột</button>
+              <button type="button" class="mini-hud-btn active" data-board-mode="free" title="Di chuyển & phóng to/nhỏ tự do mọi vị trí trên màn hình">🎯 Tự do X/Y</button>
+              <button type="button" class="mini-hud-btn" data-board-mode="grid" title="Lưới 2 cột">⊞ Lưới</button>
+              <button type="button" class="mini-hud-btn" data-board-mode="row" title="Xếp thẳng 1 hàng ngang">☰ 1 Hàng</button>
+              <button type="button" class="mini-hud-btn" data-board-mode="col" title="Xếp thẳng 1 cột dọc">▥ 1 Cột</button>
               <button type="button" class="mini-hud-btn" id="btnBrainResetLayout" title="Khôi phục mặc định">↺ Mặc định</button>
             </div>
             <button class="btn btn-ghost btn-sm" id="btnBrainMeasureOnly">🔍 Đo lường trước</button>
@@ -242,7 +243,7 @@
         <div class="brain-board" id="brainWorkspaceBoard">
           <!-- MODULE 1: NẠP VIDEO CHO BỘ NÃO AI -->
           <div class="glass-card brain-module" data-brain-panel="ingest" id="brainPanelIngest">
-            <div class="panel-drag-handle" data-drag-panel="ingest" title="Giữ chuột kéo di chuyển khối này sang vị trí khác">
+            <div class="panel-drag-handle" data-drag-panel="ingest" title="Giữ chuột kéo di chuyển khối này tự do tới bất kỳ vị trí nào">
               <span class="drag-grip"><span class="drag-grip-dots">⋮⋮</span> 📥 1. NẠP VIDEO CHO BỘ NÃO AI</span>
               <div class="panel-order-tools">
                 <span class="badge badge-blue" id="brainSelectedBadge">Chưa chọn tệp</span>
@@ -250,14 +251,24 @@
               </div>
             </div>
 
-            <div class="dropzone" id="brainDropzone" style="padding:24px 16px;">
+            <div class="dropzone" id="brainDropzone" style="padding:20px 16px;">
               <input type="file" id="brainFileInput" accept="video/*,image/png,image/jpeg,image/webp" hidden />
-              <div class="drop-icon" style="width:52px; height:52px; font-size:22px;">📡</div>
-              <h3 style="margin:0 0 4px; font-size:16px;">Thả Video / Ảnh vào Hộp Nạp AI</h3>
-              <p style="margin:0 0 12px; font-size:12.5px; color:var(--text-muted);">
+              <div class="drop-icon" style="width:48px; height:48px; font-size:20px;">📡</div>
+              <h3 style="margin:0 0 4px; font-size:15.5px;">Thả Video / Ảnh vào Hộp Nạp AI</h3>
+              <p style="margin:0 0 10px; font-size:12px; color:var(--text-muted);">
                 Video sau khi thả sẽ bay trực tiếp vào Lõi Bộ Não 3D để đo lường & xử lý tự động
               </p>
               <button type="button" class="btn btn-primary btn-sm" id="btnBrainPickFile">Chọn video/ảnh từ máy</button>
+            </div>
+
+            <div class="brain-progress-wrap" id="brainUploadBarWrap" style="display:none;">
+              <div class="brain-progress-meta">
+                <span id="brainUploadPctLabel" style="font-weight:700; font-size:12px; color:#38bdf8;">📤 Đang tải lên: 0%</span>
+                <span id="brainUploadEtaLabel" style="font-size:11.5px; color:var(--text-secondary);">Đang tính tốc độ...</span>
+              </div>
+              <div class="progress-track" style="height:6px; background:rgba(15,23,42,0.8); border-radius:999px; overflow:hidden;">
+                <div class="progress-bar" id="brainUploadBarFill" style="width:0%; height:100%; background:linear-gradient(90deg,#38bdf8,#34d399); transition:width 0.2s ease;"></div>
+              </div>
             </div>
 
             <div class="brain-input-preview" id="brainInputPreview">
@@ -276,7 +287,7 @@
 
           <!-- MODULE 2: TRẠNG THÁI TƯ DUY & HÀNH ĐỘNG CỦA BỘ NÃO AI -->
           <div class="glass-card brain-module" data-brain-panel="cortex" id="brainPanelCortex">
-            <div class="panel-drag-handle" data-drag-panel="cortex" title="Giữ chuột kéo di chuyển khối này sang vị trí khác">
+            <div class="panel-drag-handle" data-drag-panel="cortex" title="Giữ chuột kéo di chuyển khối này tự do tới bất kỳ vị trí nào">
               <span class="drag-grip"><span class="drag-grip-dots">⋮⋮</span> 🧬 2. TRẠNG THÁI TƯ DUY & BỘ NÃO 3D</span>
               <div class="panel-order-tools">
                 <span class="badge badge-blue" id="brainStatusBadge">Đang chờ tín hiệu</span>
@@ -306,13 +317,13 @@
                 Thả video vào Hộp Nạp để đẩy tín hiệu vào Bộ Não AI 3D
               </div>
 
-              <div class="brain-progress-wrap" id="brainProgressWrap" style="display:none; width:100%;">
+              <div class="brain-progress-wrap" id="brainProgressWrap" style="display:flex; width:100%;">
                 <div class="brain-progress-meta">
                   <span id="brainProgressPct" style="font-weight:700; color:var(--cyan-400);">0%</span>
-                  <span id="brainEtaText" style="font-size:12px; color:var(--text-secondary);">Đang tính thời gian còn lại...</span>
+                  <span id="brainEtaText" style="font-size:12px; color:var(--text-secondary);">Chờ nạp video — AI sẽ hiện % hoàn thành &amp; thời gian chờ (phút/giây) tại đây</span>
                 </div>
-                <div class="progress-track" style="height:8px; background:rgba(15,23,42,0.75); border-radius:999px; overflow:hidden; border:1px solid rgba(56,189,248,0.28);">
-                  <div class="progress-bar" id="brainProgressBar" style="width:0%; height:100%; background:linear-gradient(90deg, #00e5ff, #6366f1, #a855f7); transition:width 0.35s ease;"></div>
+                <div class="progress-track" style="height:8px; background:rgba(15,23,42,0.85); border-radius:999px; overflow:hidden; border:1px solid rgba(56,189,248,0.32);">
+                  <div class="progress-bar" id="brainProgressBar" style="width:0%; height:100%; background:linear-gradient(90deg, #00e5ff, #34d399, #a855f7); transition:width 0.35s ease;"></div>
                 </div>
               </div>
 

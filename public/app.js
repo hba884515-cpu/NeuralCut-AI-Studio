@@ -830,16 +830,24 @@
       updateStageMedia(data.url, data.probe);
 
       // Update AI Brain input preview & signal pipeline node
+      const isCloudHost = /onrender\.com|railway|herokuapp/i.test(window.location.hostname || '');
+      const durSec = Number(data.probe?.durationSec) || 10;
+      const estWaitSec = Math.max(15, Math.round(durSec * (isCloudHost ? 4.5 : 1.5) + 16));
+      const estWaitText = formatEtaLabel(estWaitSec);
+
       if ($('brainInputPreview')) {
         $('brainInputPreview').classList.add('active');
         $('brainInputFileTitle').textContent = name;
         const dims = data.probe?.width && data.probe?.height ? `${data.probe.width}×${data.probe.height}` : 'HD';
         const dur = data.probe?.durationSec ? ` • ${formatSec(data.probe.durationSec)}` : '';
-        $('brainInputFileMeta').textContent = `${dims}${dur} • Đã khóa tín hiệu → Truyền sang Bộ Não 3D`;
+        $('brainInputFileMeta').textContent = `${dims}${dur} • Ước tính AI dựng: ~${estWaitText}`;
         const isImg = data.probe?.mediaType === 'image' || /\.(png|jpe?g|webp)$/i.test(name);
         $('brainInputThumb').innerHTML = isImg
           ? `<img src="${escapeHtml(data.url)}" alt="${escapeHtml(name)}" />`
           : `<video src="${escapeHtml(data.url)}#t=0.4" muted preload="metadata"></video>`;
+      }
+      if ($('brainEtaText') && !state.brain.running) {
+        $('brainEtaText').textContent = `Đã nạp video (${formatSec(durSec)}) • Dự kiến dựng: ~${estWaitText}`;
       }
       if ($('sigInputNode')) {
         $('sigInputNode').textContent = `🎥 ${name}`;
@@ -2225,7 +2233,8 @@
   }
 
   function getBoardMode(board) {
-    if (!board) return 'grid';
+    if (!board) return 'free';
+    if (board.classList.contains('layout-free')) return 'free';
     if (board.classList.contains('layout-row')) return 'row';
     if (board.classList.contains('layout-col')) return 'col';
     return 'grid';
@@ -2237,6 +2246,58 @@
     });
   }
 
+  function getDefaultFreeCoords(board) {
+    const bw = Math.max(760, board?.clientWidth || Math.min(1320, window.innerWidth - 64));
+    const gap = 18;
+    const colW = Math.floor((bw - gap) / 2);
+    return {
+      ingest: { x: 0, y: 0, w: colW, h: 495, z: 2 },
+      cortex: { x: colW + gap, y: 0, w: colW, h: 610, z: 3 },
+      controls: { x: 0, y: 513, w: colW, h: 520, z: 2 },
+      preview: { x: colW + gap, y: 628, w: colW, h: 440, z: 2 }
+    };
+  }
+
+  function refreshFreeBoardBounds(board) {
+    if (!board || !board.classList.contains('layout-free')) {
+      if (board) board.style.minHeight = '';
+      return;
+    }
+    let maxBottom = 980;
+    board.querySelectorAll('.brain-module').forEach((card) => {
+      const top = parseFloat(card.style.top) || 0;
+      const h = card.offsetHeight || parseFloat(card.style.height) || 400;
+      if (top + h + 40 > maxBottom) maxBottom = Math.ceil(top + h + 40);
+    });
+    board.style.minHeight = `${maxBottom}px`;
+  }
+
+  function readFreeCoords(board) {
+    const coords = {};
+    board.querySelectorAll('.brain-module').forEach((card) => {
+      const k = card.dataset.brainPanel;
+      coords[k] = {
+        x: Math.round(parseFloat(card.style.left) || 0),
+        y: Math.round(parseFloat(card.style.top) || 0),
+        w: Math.round(parseFloat(card.style.width) || card.offsetWidth || 460),
+        h: Math.round(parseFloat(card.style.height) || card.offsetHeight || 420),
+        z: Number(card.style.zIndex) || 2
+      };
+    });
+    return coords;
+  }
+
+  function clearPanelFreeStyles(board) {
+    board.style.minHeight = '';
+    board.querySelectorAll('.brain-module').forEach((card) => {
+      card.style.left = '';
+      card.style.top = '';
+      card.style.width = '';
+      card.style.height = '';
+      card.style.zIndex = '';
+    });
+  }
+
   function saveBrainBoardLayout() {
     const board = $('brainWorkspaceBoard');
     if (!board) return;
@@ -2244,14 +2305,19 @@
     const order = panels.map((p) => p.dataset.brainPanel);
     const wide = panels.filter((p) => p.classList.contains('is-wide')).map((p) => p.dataset.brainPanel);
     const mode = getBoardMode(board);
-    localStorage.setItem(BRAIN_LAYOUT_KEY, JSON.stringify({ order, wide, mode }));
+    const prevRaw = localStorage.getItem('nc_brain_layout_v3');
+    let prevFree = null;
+    try { prevFree = prevRaw ? JSON.parse(prevRaw).free : null; } catch (_) {}
+    const free = mode === 'free' ? readFreeCoords(board) : prevFree;
+    localStorage.setItem('nc_brain_layout_v3', JSON.stringify({ order, wide, mode, free }));
   }
 
   function applyBrainBoardLayout(saved) {
     const board = $('brainWorkspaceBoard');
     if (!board) return;
-    const mode = ['grid', 'row', 'col'].includes(saved?.mode) ? saved.mode : 'grid';
-    board.classList.remove('layout-row', 'layout-col');
+    const defaultMode = window.innerWidth >= 980 ? 'free' : 'grid';
+    const mode = ['free', 'grid', 'row', 'col'].includes(saved?.mode) ? saved.mode : defaultMode;
+    board.classList.remove('layout-free', 'layout-row', 'layout-col');
     if (mode !== 'grid') board.classList.add(`layout-${mode}`);
     syncBoardModeButtons(mode);
 
@@ -2276,22 +2342,93 @@
         board.appendChild(panel);
       }
     });
+
+    if (mode === 'free') {
+      const defaults = getDefaultFreeCoords(board);
+      const coords = saved?.free || defaults;
+      board.querySelectorAll('.brain-module').forEach((card) => {
+        const k = card.dataset.brainPanel;
+        const c = coords[k] || defaults[k];
+        if (!c) return;
+        card.style.left = `${Math.max(0, Number(c.x) || 0)}px`;
+        card.style.top = `${Math.max(0, Number(c.y) || 0)}px`;
+        card.style.width = `${Math.max(300, Number(c.w) || 460)}px`;
+        card.style.height = `${Math.max(240, Number(c.h) || 440)}px`;
+        card.style.zIndex = String(Number(c.z) || 2);
+      });
+      refreshFreeBoardBounds(board);
+    } else {
+      clearPanelFreeStyles(board);
+    }
   }
 
   function initBrainBoardDragAndDrop() {
     const board = $('brainWorkspaceBoard');
     if (!board) return;
 
+    // Ensure every module has a crisp bottom-right resize handle
+    board.querySelectorAll('.brain-module').forEach((card) => {
+      const key = card.dataset.brainPanel;
+      if (!card.querySelector('.panel-resize-grip')) {
+        const grip = document.createElement('div');
+        grip.className = 'panel-resize-grip';
+        grip.dataset.resizePanel = key;
+        grip.title = 'Kéo góc này để phóng to / thu nhỏ khung';
+        card.appendChild(grip);
+      }
+      card.addEventListener('pointerdown', () => {
+        if (!board.classList.contains('layout-free')) return;
+        let maxZ = 2;
+        board.querySelectorAll('.brain-module').forEach((m) => {
+          maxZ = Math.max(maxZ, Number(m.style.zIndex) || 2);
+        });
+        card.style.zIndex = String(Math.min(35, maxZ + 1));
+      });
+    });
+
     try {
-      const raw = localStorage.getItem(BRAIN_LAYOUT_KEY);
+      const raw = localStorage.getItem('nc_brain_layout_v3');
       if (raw) {
         applyBrainBoardLayout(JSON.parse(raw));
       } else {
-        syncBoardModeButtons('grid');
+        applyBrainBoardLayout({ order: DEFAULT_BRAIN_ORDER, wide: [], mode: window.innerWidth >= 980 ? 'free' : 'grid' });
       }
     } catch (_) {
-      syncBoardModeButtons('grid');
+      applyBrainBoardLayout({ order: DEFAULT_BRAIN_ORDER, wide: [], mode: 'grid' });
     }
+
+    // Freeform corner resize handler
+    board.querySelectorAll('.panel-resize-grip').forEach((grip) => {
+      grip.addEventListener('pointerdown', (e) => {
+        if (!board.classList.contains('layout-free')) return;
+        e.preventDefault();
+        e.stopPropagation();
+        const card = board.querySelector(`[data-brain-panel="${grip.dataset.resizePanel}"]`);
+        if (!card) return;
+        const startX = e.clientX;
+        const startY = e.clientY;
+        const startW = card.offsetWidth;
+        const startH = card.offsetHeight;
+        const maxW = Math.max(360, (board.clientWidth || 1200) - (parseFloat(card.style.left) || 0) - 4);
+
+        const onMove = (ev) => {
+          const nw = Math.max(300, Math.min(maxW, Math.round(startW + (ev.clientX - startX))));
+          const nh = Math.max(240, Math.round(startH + (ev.clientY - startY)));
+          card.style.width = `${nw}px`;
+          card.style.height = `${nh}px`;
+          refreshFreeBoardBounds(board);
+        };
+        const onUp = () => {
+          window.removeEventListener('pointermove', onMove);
+          window.removeEventListener('pointerup', onUp);
+          window.removeEventListener('pointercancel', onUp);
+          saveBrainBoardLayout();
+        };
+        window.addEventListener('pointermove', onMove);
+        window.addEventListener('pointerup', onUp);
+        window.addEventListener('pointercancel', onUp);
+      });
+    });
 
     board.querySelectorAll('[data-drag-panel]').forEach((handle) => {
       handle.addEventListener('pointerdown', (e) => {
@@ -2303,6 +2440,53 @@
         if (!sourceCard) return;
 
         e.preventDefault();
+
+        // Freeform X/Y absolute dragging anywhere on screen
+        if (board.classList.contains('layout-free') && window.innerWidth >= 980) {
+          let maxZ = 2;
+          board.querySelectorAll('.brain-module').forEach((m) => {
+            maxZ = Math.max(maxZ, Number(m.style.zIndex) || 2);
+          });
+          sourceCard.style.zIndex = String(Math.min(35, maxZ + 1));
+
+          const startX = e.clientX;
+          const startY = e.clientY;
+          const origLeft = parseFloat(sourceCard.style.left) || 0;
+          const origTop = parseFloat(sourceCard.style.top) || 0;
+          const maxLeft = Math.max(0, (board.clientWidth || 1200) - sourceCard.offsetWidth);
+          let moved = false;
+
+          const onFreeMove = (ev) => {
+            const dx = ev.clientX - startX;
+            const dy = ev.clientY - startY;
+            if (!moved && Math.hypot(dx, dy) < 4) return;
+            moved = true;
+            sourceCard.classList.add('is-dragging');
+            const nl = Math.max(0, Math.min(maxLeft, Math.round(origLeft + dx)));
+            const nt = Math.max(0, Math.round(origTop + dy));
+            sourceCard.style.left = `${nl}px`;
+            sourceCard.style.top = `${nt}px`;
+            refreshFreeBoardBounds(board);
+          };
+
+          const onFreeUp = () => {
+            window.removeEventListener('pointermove', onFreeMove);
+            window.removeEventListener('pointerup', onFreeUp);
+            window.removeEventListener('pointercancel', onFreeUp);
+            sourceCard.classList.remove('is-dragging');
+            if (moved) {
+              saveBrainBoardLayout();
+              showToast('Đã đặt & lưu vị trí tự do!');
+            }
+          };
+
+          window.addEventListener('pointermove', onFreeMove);
+          window.addEventListener('pointerup', onFreeUp);
+          window.addEventListener('pointercancel', onFreeUp);
+          return;
+        }
+
+        // Grid / Row / Col swap dragging
         const rect = sourceCard.getBoundingClientRect();
         const offsetX = e.clientX - rect.left;
         const offsetY = e.clientY - rect.top;
@@ -2386,13 +2570,14 @@
 
     document.querySelectorAll('#brainLayoutBar [data-board-mode]').forEach((btn) => {
       btn.addEventListener('click', () => {
-        const mode = btn.dataset.boardMode || 'grid';
-        board.classList.remove('layout-row', 'layout-col');
-        if (mode !== 'grid') board.classList.add(`layout-${mode}`);
-        syncBoardModeButtons(mode);
+        const mode = btn.dataset.boardMode || 'free';
+        const raw = localStorage.getItem('nc_brain_layout_v3');
+        let saved = {};
+        try { if (raw) saved = JSON.parse(raw); } catch (_) {}
+        applyBrainBoardLayout({ ...saved, mode });
         saveBrainBoardLayout();
-        const labelMap = { grid: 'Lưới 2×2', row: 'Thẳng tắp 1 Hàng', col: 'Thẳng tắp 1 Cột' };
-        showToast(`Đã căn chỉnh bố cục: ${labelMap[mode] || mode}`);
+        const labelMap = { free: 'Tự do X/Y (kéo bất kỳ đâu & chỉnh cỡ góc)', grid: 'Lưới 2×2', row: 'Thẳng tắp 1 Hàng', col: 'Thẳng tắp 1 Cột' };
+        showToast(`Bố cục: ${labelMap[mode] || mode}`);
       });
     });
 
@@ -2401,15 +2586,24 @@
         e.stopPropagation();
         const card = board.querySelector(`[data-brain-panel="${btn.dataset.toggleWide}"]`);
         if (!card) return;
-        card.classList.toggle('is-wide');
+        if (board.classList.contains('layout-free')) {
+          const bw = Math.max(760, board.clientWidth || 1200);
+          const isFull = card.offsetWidth >= bw - 40;
+          card.style.left = isFull ? (btn.dataset.toggleWide === 'cortex' || btn.dataset.toggleWide === 'preview' ? `${Math.floor((bw - 18) / 2) + 18}px` : '0px') : '0px';
+          card.style.width = isFull ? `${Math.floor((bw - 18) / 2)}px` : `${bw - 4}px`;
+          refreshFreeBoardBounds(board);
+        } else {
+          card.classList.toggle('is-wide');
+        }
         saveBrainBoardLayout();
       });
     });
 
     if ($('btnBrainResetLayout')) {
       $('btnBrainResetLayout').addEventListener('click', () => {
-        localStorage.removeItem(BRAIN_LAYOUT_KEY);
-        applyBrainBoardLayout({ order: DEFAULT_BRAIN_ORDER, wide: [], mode: 'grid' });
+        localStorage.removeItem('nc_brain_layout_v3');
+        const mode = window.innerWidth >= 980 ? 'free' : 'grid';
+        applyBrainBoardLayout({ order: DEFAULT_BRAIN_ORDER, wide: [], mode, free: getDefaultFreeCoords(board) });
         showToast('Đã đặt lại bố cục 4 khối mặc định!');
       });
     }
@@ -2968,21 +3162,64 @@
     syncEditorControlsFromState();
   }
 
+  function uploadFileWithProgress(file, onProg) {
+    return new Promise((resolve, reject) => {
+      const xhr = new XMLHttpRequest();
+      const started = Date.now();
+      xhr.open('POST', '/api/upload', true);
+      xhr.withCredentials = true;
+      xhr.setRequestHeader('X-Filename', encodeURIComponent(file.name));
+
+      xhr.upload.onprogress = (e) => {
+        if (!e.lengthComputable || !onProg) return;
+        const pct = Math.min(99, Math.round((e.loaded / Math.max(1, e.total)) * 100));
+        const elapsed = (Date.now() - started) / 1000;
+        const etaSec = elapsed > 0.6 && e.loaded > 0 ? Math.max(1, Math.round((elapsed / e.loaded) * (e.total - e.loaded))) : null;
+        onProg({ pct, loaded: e.loaded, total: e.total, etaSec });
+      };
+
+      xhr.onload = () => {
+        try {
+          const data = JSON.parse(xhr.responseText || '{}');
+          if (xhr.status >= 200 && xhr.status < 300 && data.ok) {
+            resolve(data);
+          } else {
+            reject(new Error(data.error || `Upload lỗi (${xhr.status})`));
+          }
+        } catch (err) {
+          reject(new Error('Phản hồi upload không hợp lệ'));
+        }
+      };
+      xhr.onerror = () => reject(new Error('Lỗi kết nối khi tải video lên'));
+      xhr.send(file);
+    });
+  }
+
   async function handleBrainUpload(file) {
     if (!file) return;
     if (!state.authenticated) return;
-    $('brainStatusBadge').textContent = 'Đang nạp video...';
-    $('brainActionHeadline').textContent = `⬆️ Đang tải lên ${file.name} cho Bộ Não AI...`;
+    $('brainStatusBadge').textContent = 'Đang tải video lên...';
+    $('brainActionHeadline').textContent = `📤 Đang tải lên ${file.name} (${formatBytes(file.size)})...`;
+    if ($('brainUploadBarWrap')) $('brainUploadBarWrap').style.display = 'flex';
+    if ($('brainUploadBarFill')) $('brainUploadBarFill').style.width = '4%';
+    if ($('brainUploadPctLabel')) $('brainUploadPctLabel').textContent = '📤 Đang tải lên: 0%';
+    if ($('brainUploadEtaLabel')) $('brainUploadEtaLabel').textContent = 'Đang kết nối...';
+    if ($('brainProgressWrap')) $('brainProgressWrap').style.display = 'flex';
+    if ($('brainEtaText')) $('brainEtaText').textContent = `Đang tải video (${formatBytes(file.size)}) lên máy chủ...`;
     renderBrainLogs([`[UPLOAD] Đang nạp ${file.name} (${formatBytes(file.size)})...`]);
     try {
-      const res = await fetch('/api/upload', {
-        method: 'POST',
-        credentials: 'same-origin',
-        headers: { 'X-Filename': encodeURIComponent(file.name) },
-        body: file
+      const data = await uploadFileWithProgress(file, ({ pct, etaSec }) => {
+        if ($('brainUploadBarFill')) $('brainUploadBarFill').style.width = `${pct}%`;
+        if ($('brainUploadPctLabel')) $('brainUploadPctLabel').textContent = `📤 Đang tải lên: ${pct}%`;
+        const etaTxt = etaSec ? `Còn ~${formatEtaLabel(etaSec)}` : 'Đang tính tốc độ...';
+        if ($('brainUploadEtaLabel')) $('brainUploadEtaLabel').textContent = etaTxt;
+        if ($('brainEtaText')) $('brainEtaText').textContent = `Đang tải lên máy chủ: ${pct}% (${etaTxt})`;
+        $('brainStatusBadge').textContent = `Tải lên ${pct}%`;
       });
-      const data = await res.json();
-      if (!res.ok || !data.ok) throw new Error(data.error || 'Upload thất bại');
+      if ($('brainUploadBarFill')) $('brainUploadBarFill').style.width = '100%';
+      if ($('brainUploadPctLabel')) $('brainUploadPctLabel').textContent = '✅ Đã tải lên 100%';
+      if ($('brainUploadEtaLabel')) $('brainUploadEtaLabel').textContent = 'Sẵn sàng đưa vào Bộ Não AI';
+
       await refreshStudioData();
       await selectInputMedia(data.file.name, true);
       launchVideoPacketToBrain(data.file.name);
@@ -2999,6 +3236,7 @@
       }
     } catch (err) {
       $('brainStatusBadge').textContent = 'Lỗi upload';
+      if ($('brainUploadEtaLabel')) $('brainUploadEtaLabel').textContent = `❌ ${err.message}`;
       showToast(`Lỗi nạp video: ${err.message}`);
     }
   }
@@ -3049,10 +3287,10 @@
 
   function formatEtaLabel(sec) {
     const s = Math.max(0, Math.round(Number(sec) || 0));
-    if (s < 60) return `${s}s`;
+    if (s < 60) return `${s} giây`;
     const m = Math.floor(s / 60);
     const rem = s % 60;
-    return rem > 0 ? `${m}p ${rem}s` : `${m}p`;
+    return rem > 0 ? `${m} phút ${rem} giây` : `${m} phút`;
   }
 
   async function startBrainAutopilot() {
@@ -3061,6 +3299,7 @@
       showToast('Hãy kéo thả hoặc chọn 1 video trước!');
       return;
     }
+    state.brain.running = true;
     $('btnBrainMeasureOnly').disabled = true;
     $('btnBrainExecute').disabled = true;
     if ($('brainDoneNoticeBar')) $('brainDoneNoticeBar').classList.remove('active');
@@ -3071,12 +3310,16 @@
       $('brainPreviewPlayer').style.display = 'none';
     }
     if ($('brainPreviewEmpty')) $('brainPreviewEmpty').style.display = 'flex';
+    const isCloudHost = /onrender\.com|railway|herokuapp/i.test(window.location.hostname || '');
+    const srcDur = Number(state.currentProbe?.durationSec) || 15;
+    const initialEstSec = Math.max(15, Math.round(srcDur * (isCloudHost ? 4.5 : 1.5) + 16));
+
     state.brain.livePct = 5;
     if ($('brainProgressWrap')) $('brainProgressWrap').style.display = 'flex';
     if ($('brainProgressBar')) $('brainProgressBar').style.width = '5%';
     if ($('brainProgressPct')) $('brainProgressPct').textContent = '5%';
-    if ($('brainEtaText')) $('brainEtaText').textContent = 'Đã chạy 0s • Đang khởi tạo & ước tính thời gian...';
-    $('brainStatusBadge').textContent = 'Đang dựng (5%)';
+    if ($('brainEtaText')) $('brainEtaText').textContent = `Đã chạy: 0 giây • Dự kiến xong sau ~${formatEtaLabel(initialEstSec)}`;
+    $('brainStatusBadge').textContent = `5% (~còn ${formatEtaLabel(initialEstSec)})`;
     $('brainActionHeadline').textContent = '🧠 Đạo Diễn AI đang tạo B-Roll, Punch-In, SFX & dựng video...';
     setBrainPhase('vision', true);
     launchVideoPacketToBrain(target);
@@ -3120,20 +3363,23 @@
         const pct = typeof job.progressPct === 'number' ? job.progressPct : 10;
         state.brain.livePct = pct;
         const elapsed = Number(job.elapsedSec) || 0;
-        const etaStr = job.etaSec > 0 ? ` • Dự kiến xong sau ~${formatEtaLabel(job.etaSec)}` : ' • Đang ước tính...';
+        const fallbackEta = Math.max(6, initialEstSec - elapsed);
+        const shownEta = job.etaSec > 0 ? job.etaSec : fallbackEta;
+        const etaLabel = formatEtaLabel(shownEta);
         if ($('brainProgressBar')) $('brainProgressBar').style.width = `${pct}%`;
         if ($('brainProgressPct')) $('brainProgressPct').textContent = `${pct}%`;
         if ($('brainEtaText') && job.status === 'running') {
-          $('brainEtaText').textContent = `Đã chạy: ${formatEtaLabel(elapsed)}${etaStr}`;
-          $('brainStatusBadge').textContent = job.etaSec > 0 ? `${pct}% (~còn ${formatEtaLabel(job.etaSec)})` : `Đang dựng (${pct}%)`;
+          $('brainEtaText').textContent = `Đã chạy: ${formatEtaLabel(elapsed)} • Dự kiến xong sau ~${etaLabel}`;
+          $('brainStatusBadge').textContent = `${pct}% (~còn ${etaLabel})`;
         }
 
         if (job.status === 'done') {
+          state.brain.running = false;
           state.brain.livePct = 100;
           setBrainPhase('done', false);
           if ($('brainProgressBar')) $('brainProgressBar').style.width = '100%';
           if ($('brainProgressPct')) $('brainProgressPct').textContent = '100%';
-          if ($('brainEtaText')) $('brainEtaText').textContent = `✅ Hoàn tất trong ${formatEtaLabel(elapsed)}`;
+          if ($('brainEtaText')) $('brainEtaText').textContent = `✅ Hoàn tất sau ${formatEtaLabel(elapsed)}`;
           if ($('sigOutputNode')) $('sigOutputNode').textContent = `🎬 ${job.result.outputName}`;
           $('brainStatusBadge').textContent = 'Hoàn tất 100%';
           $('brainActionHeadline').textContent = `✅ Bộ Não AI đã tự dựng xong: ${job.result.outputName}`;
@@ -3170,6 +3416,7 @@
       $('brainActionHeadline').textContent = `❌ ${shortMsg}`;
       showToast(`Bộ Não AI lỗi: ${shortMsg}`);
     } finally {
+      state.brain.running = false;
       $('btnBrainMeasureOnly').disabled = false;
       $('btnBrainExecute').disabled = false;
     }
