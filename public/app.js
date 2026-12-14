@@ -2132,6 +2132,7 @@
           if (statusEl) {
             statusEl.textContent = `✅ Đã học style [${style.directorMode || 'review_broll'}] • ${style.transitionStyle || 'zoom'} • ${style.effectPreset || 'commercial'}. ${style.summary || style.styleSummary || ''}`;
           }
+          triggerTorusBurst('#a855f7', 1600);
           showToast('Đã sao chép phong cách video mẫu thành công!');
         } catch (err) {
           if (statusEl) statusEl.textContent = `❌ Lỗi học style: ${err.message}`;
@@ -2158,6 +2159,7 @@
       $('btnNoticeGoResults').addEventListener('click', () => navigateTo('results', true));
     }
     initBrainBoardDragAndDrop();
+    initNeuralTorusRenderer();
   }
 
   // ==================== DRAGGABLE 4-PANEL AI BRAIN BOARD ====================
@@ -2211,6 +2213,7 @@
 
     anim.onfinish = () => {
       packet.remove();
+      triggerTorusBurst('#00e5ff', 1300);
       brainOrb.classList.remove('absorbing');
       void brainOrb.offsetWidth;
       brainOrb.classList.add('absorbing');
@@ -2412,10 +2415,338 @@
     }
   }
 
+  // ==================== 3D NEURAL TORUS & OPTICAL FIBER ENGINE ====================
+  const TORUS_CTX = { phase: '', thinking: false, burstUntil: 0, burstColor: '#00e5ff' };
+
+  function triggerTorusBurst(color = '#00e5ff', durationMs = 1300) {
+    TORUS_CTX.burstColor = color;
+    TORUS_CTX.burstUntil = performance.now() + durationMs;
+  }
+
+  function initNeuralTorusRenderer() {
+    const canvas = $('brainTorusCanvas');
+    if (!canvas || canvas.dataset.init === '1') return;
+    canvas.dataset.init = '1';
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return;
+
+    const INPUT_FEEDS = [
+      { key: 'TREND', label: 'TREND', color: '#facc15', phase: 'planning' },
+      { key: 'VISION', label: 'VISION', color: '#38bdf8', phase: 'vision' },
+      { key: 'AUDIO', label: 'AUDIO', color: '#34d399', phase: 'voiceover' },
+      { key: 'B-ROLL', label: 'B-ROLL', color: '#a855f7', phase: 'cutting' },
+      { key: 'COLOR', label: 'COLOR', color: '#fb923c', phase: 'effects' },
+      { key: 'SFX', label: 'SFX HIT', color: '#22d3ee', phase: 'effects' }
+    ];
+
+    const OUTPUT_NODES = [
+      { label: 'PRO SCORE', color: '#00e5ff', getVal: () => (state.brain.lastPlan?.proScoreAfter ? `${state.brain.lastPlan.proScoreAfter}/10` : 'LIVE') },
+      { label: 'B-ROLL / CUT', color: '#facc15', getVal: () => (state.brain.lastPlan?.storyboard?.brollBeats ? `${state.brain.lastPlan.storyboard.brollBeats.length} BEAT` : 'AUTO') },
+      { label: 'VOICE / SFX', color: '#a855f7', getVal: () => (state.brain.lastPlan?.storyboard?.sfxCues ? `${state.brain.lastPlan.storyboard.sfxCues.length} HIT` : 'SYNC') },
+      { label: 'MP4 STREAM', color: '#34d399', getVal: () => (state.brain.livePct ? `${state.brain.livePct}%` : (state.brain.lastResult ? 'DONE' : 'READY')) }
+    ];
+
+    const SWARM_PTS = Array.from({ length: 110 }, (_, i) => ({
+      u: (i * 2.39996) % (Math.PI * 2),
+      v: (i * 1.61803) % (Math.PI * 2),
+      speed: 0.4 + ((i * 17) % 10) * 0.08,
+      color: i % 5 === 0 ? '#facc15' : i % 3 === 0 ? '#a855f7' : '#38bdf8'
+    }));
+
+    function project3D(x, y, z, cx, cy, fov) {
+      const scale = fov / Math.max(80, fov + z);
+      return { x: cx + x * scale, y: cy + y * scale, scale, z };
+    }
+
+    function evalBezier(p0, p1, p2, p3, t) {
+      const m = 1 - t;
+      return {
+        x: m * m * m * p0.x + 3 * m * m * t * p1.x + 3 * m * t * t * p2.x + t * t * t * p3.x,
+        y: m * m * m * p0.y + 3 * m * m * t * p1.y + 3 * m * t * t * p2.y + t * t * t * p3.y
+      };
+    }
+
+    function drawRoundedBox(x, y, w, h, fill, stroke) {
+      ctx.fillStyle = fill;
+      ctx.strokeStyle = stroke;
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      ctx.roundRect ? ctx.roundRect(x, y, w, h, 3) : ctx.rect(x, y, w, h);
+      ctx.fill();
+      ctx.stroke();
+    }
+
+    let lastW = 0;
+    let lastH = 0;
+    let angle = 0;
+    let prevTs = performance.now();
+
+    function frame(now) {
+      requestAnimationFrame(frame);
+      if (document.hidden) { prevTs = now; return; }
+      const rect = canvas.getBoundingClientRect();
+      if (rect.width < 40 || rect.height < 40) { prevTs = now; return; }
+
+      const dpr = Math.min(2, window.devicePixelRatio || 1);
+      const cw = Math.round(rect.width * dpr);
+      const ch = Math.round(rect.height * dpr);
+      if (cw !== lastW || ch !== lastH) {
+        canvas.width = cw;
+        canvas.height = ch;
+        lastW = cw;
+        lastH = ch;
+      }
+
+      const dt = Math.min(0.06, Math.max(0.005, (now - prevTs) / 1000));
+      prevTs = now;
+
+      const isThinking = TORUS_CTX.thinking;
+      const isBurst = now < TORUS_CTX.burstUntil;
+      const spinMult = isBurst ? 3.2 : isThinking ? 2.1 : 0.72;
+      angle += dt * 0.9 * spinMult;
+
+      ctx.save();
+      ctx.scale(dpr, dpr);
+      const W = rect.width;
+      const H = rect.height;
+      ctx.clearRect(0, 0, W, H);
+
+      const compact = W < 440;
+      const cx = compact ? W * 0.48 : W * 0.47;
+      const cy = H * 0.55;
+      const R = Math.min(W * (compact ? 0.14 : 0.125), H * 0.25);
+      const r = R * 0.48;
+      const fov = 320;
+
+      const rotY = angle * 0.75;
+      const rotX = 0.48 + Math.sin(angle * 0.5) * 0.12;
+      const cosY = Math.cos(rotY), sinY = Math.sin(rotY);
+      const cosX = Math.cos(rotX), sinX = Math.sin(rotX);
+
+      const transformPt = (u, v) => {
+        const px = (R + r * Math.cos(v)) * Math.cos(u);
+        const py = (R + r * Math.cos(v)) * Math.sin(u);
+        const pz = r * Math.sin(v);
+        const x1 = px * cosY - pz * sinY;
+        const z1 = px * sinY + pz * cosY;
+        const y2 = py * cosX - z1 * sinX;
+        const z2 = py * sinX + z1 * cosX;
+        return project3D(x1, y2, z2, cx, cy, fov);
+      };
+
+      // 1) Left Knowledge Ingestion Channels + continuous glowing data packets -> Torus
+      const leftX = 10;
+      const busW = compact ? 58 : 74;
+      const topPad = 32;
+      const availH = H - topPad - 12;
+      const rowGap = availH / INPUT_FEEDS.length;
+      const coreInTarget = { x: cx - R * 0.35, y: cy };
+
+      INPUT_FEEDS.forEach((feed, i) => {
+        const ry = topPad + i * rowGap + rowGap * 0.5;
+        const isActive = isThinking && (TORUS_CTX.phase === feed.phase || TORUS_CTX.phase === 'planning');
+        const p0 = { x: leftX + busW, y: ry };
+        const p1 = { x: leftX + busW + (coreInTarget.x - (leftX + busW)) * 0.45, y: ry };
+        const p2 = { x: coreInTarget.x - 24, y: cy + (ry - cy) * 0.35 };
+
+        ctx.strokeStyle = isActive ? feed.color : 'rgba(56, 189, 248, 0.22)';
+        ctx.lineWidth = isActive ? 1.5 : 0.9;
+        ctx.beginPath();
+        ctx.moveTo(p0.x, p0.y);
+        ctx.bezierCurveTo(p1.x, p1.y, p2.x, p2.y, coreInTarget.x, coreInTarget.y);
+        ctx.stroke();
+
+        // Continuous knowledge packets streaming into Torus
+        const flowSpeed = isBurst ? 1.7 : isThinking ? 1.15 : 0.38;
+        const t1 = (now * 0.001 * flowSpeed + i * 0.21) % 1;
+        const dot = evalBezier(p0, p1, p2, coreInTarget, t1);
+        ctx.fillStyle = feed.color;
+        ctx.beginPath();
+        ctx.arc(dot.x, dot.y, isActive || isBurst ? 2.8 : 2.0, 0, Math.PI * 2);
+        ctx.fill();
+
+        if (!compact || i % 1 === 0) {
+          drawRoundedBox(
+            leftX,
+            ry - 9,
+            busW,
+            18,
+            isActive ? 'rgba(14, 165, 233, 0.24)' : 'rgba(6, 14, 34, 0.85)',
+            isActive ? feed.color : 'rgba(56, 189, 248, 0.28)'
+          );
+          ctx.fillStyle = feed.color;
+          ctx.beginPath();
+          ctx.arc(leftX + 7, ry, 2.2, 0, Math.PI * 2);
+          ctx.fill();
+
+          ctx.fillStyle = isActive ? '#f8fafc' : '#94a3b8';
+          ctx.font = `700 ${compact ? 8 : 9}px ui-monospace, SFMono-Regular, Menlo, monospace`;
+          ctx.textBaseline = 'middle';
+          ctx.fillText(feed.label, leftX + 13, ry + 0.5);
+        }
+      });
+
+      // 2) Inner Torus aperture glow + Burst shockwave
+      const coreGrad = ctx.createRadialGradient(cx, cy, r * 0.2, cx, cy, R * 1.45);
+      coreGrad.addColorStop(0, 'rgba(2, 6, 20, 0.98)');
+      coreGrad.addColorStop(0.45, isThinking ? 'rgba(0, 229, 255, 0.22)' : 'rgba(56, 189, 248, 0.12)');
+      coreGrad.addColorStop(1, 'rgba(0, 0, 0, 0)');
+      ctx.fillStyle = coreGrad;
+      ctx.beginPath();
+      ctx.arc(cx, cy, R * 1.45, 0, Math.PI * 2);
+      ctx.fill();
+
+      if (isBurst) {
+        const bProg = 1 - Math.max(0, TORUS_CTX.burstUntil - now) / 1300;
+        ctx.strokeStyle = TORUS_CTX.burstColor;
+        ctx.globalAlpha = Math.max(0, 1 - bProg);
+        ctx.lineWidth = 2.2;
+        ctx.beginPath();
+        ctx.arc(cx, cy, R * (0.4 + bProg * 1.5), 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.globalAlpha = 1;
+      }
+
+      // 3) 3D Wireframe Torus rings + helical fiber streams
+      const ringCount = 26;
+      const segSteps = 16;
+      for (let i = 0; i < ringCount; i++) {
+        const u = (i / ringCount) * Math.PI * 2;
+        for (let j = 0; j < segSteps; j++) {
+          const v1 = (j / segSteps) * Math.PI * 2;
+          const v2 = ((j + 1) / segSteps) * Math.PI * 2;
+          const a = transformPt(u, v1);
+          const b = transformPt(u, v2);
+          const avgZ = (a.z + b.z) * 0.5;
+          const alpha = avgZ < 0 ? 0.42 : 0.12;
+          ctx.strokeStyle = avgZ < 0
+            ? (i % 4 === 0 ? `rgba(0, 229, 255, ${alpha + 0.16})` : `rgba(226, 232, 240, ${alpha})`)
+            : `rgba(99, 102, 241, ${alpha})`;
+          ctx.lineWidth = avgZ < 0 ? 1.05 : 0.65;
+          ctx.beginPath();
+          ctx.moveTo(a.x, a.y);
+          ctx.lineTo(b.x, b.y);
+          ctx.stroke();
+        }
+      }
+
+      // Helical fiber trajectories wrapping around the torus
+      const helices = 10;
+      const helixSteps = 32;
+      for (let h = 0; h < helices; h++) {
+        const baseV = (h / helices) * Math.PI * 2;
+        ctx.strokeStyle = h % 3 === 0 ? 'rgba(0, 229, 255, 0.44)' : h % 3 === 1 ? 'rgba(168, 85, 247, 0.34)' : 'rgba(248, 250, 252, 0.30)';
+        ctx.lineWidth = h % 3 === 0 ? 1.2 : 0.85;
+        ctx.beginPath();
+        for (let s = 0; s <= helixSteps; s++) {
+          const u = (s / helixSteps) * Math.PI * 2;
+          const v = baseV + u * 2 + angle * 0.4;
+          const pt = transformPt(u, v);
+          if (s === 0) ctx.moveTo(pt.x, pt.y);
+          else ctx.lineTo(pt.x, pt.y);
+        }
+        ctx.stroke();
+      }
+
+      // Orbiting bright synapse particles on torus surface
+      for (let i = 0; i < SWARM_PTS.length; i++) {
+        const sp = SWARM_PTS[i];
+        const pt = transformPt(sp.u + angle * 0.35 * sp.speed, sp.v + angle * 0.5);
+        if (pt.z < r * 0.5) {
+          ctx.fillStyle = sp.color;
+          ctx.globalAlpha = pt.z < 0 ? 0.92 : 0.35;
+          ctx.beginPath();
+          ctx.arc(pt.x, pt.y, pt.z < 0 ? 1.9 : 1.1, 0, Math.PI * 2);
+          ctx.fill();
+        }
+      }
+      ctx.globalAlpha = 1;
+
+      // 4) Right Multi-Color Fiber-Optic Output Cables -> Telemetry Terminals
+      const rightW = compact ? 74 : 96;
+      const rightX = W - rightW - 10;
+      const outGap = availH / OUTPUT_NODES.length;
+      const coreOutOrigin = { x: cx + r * 0.15, y: cy };
+
+      OUTPUT_NODES.forEach((node, i) => {
+        const ny = topPad + i * outGap + outGap * 0.5;
+        const endPt = { x: rightX, y: ny };
+        const c1 = { x: cx + R * 0.95, y: cy + (ny - cy) * 0.25 };
+        const c2 = { x: rightX - (rightX - cx) * 0.42, y: ny };
+
+        ctx.strokeStyle = node.color;
+        ctx.globalAlpha = isThinking ? 0.82 : 0.45;
+        ctx.lineWidth = isThinking ? 1.65 : 1.15;
+        ctx.beginPath();
+        ctx.moveTo(coreOutOrigin.x, coreOutOrigin.y);
+        ctx.bezierCurveTo(c1.x, c1.y, c2.x, c2.y, endPt.x, endPt.y);
+        ctx.stroke();
+        ctx.globalAlpha = 1;
+
+        const outSpeed = isBurst ? 1.6 : isThinking ? 1.1 : 0.32;
+        const ot = (now * 0.001 * outSpeed + i * 0.27) % 1;
+        const oDot = evalBezier(coreOutOrigin, c1, c2, endPt, ot);
+        ctx.fillStyle = '#ffffff';
+        ctx.beginPath();
+        ctx.arc(oDot.x, oDot.y, 2.4, 0, Math.PI * 2);
+        ctx.fill();
+
+        drawRoundedBox(rightX, ny - 13, rightW, 26, 'rgba(6, 14, 34, 0.9)', node.color);
+        ctx.fillStyle = node.color;
+        ctx.font = `700 ${compact ? 7.5 : 8.5}px ui-monospace, SFMono-Regular, Menlo, monospace`;
+        ctx.textBaseline = 'top';
+        ctx.fillText(node.label, rightX + 6, ny - 10);
+        ctx.fillStyle = '#f8fafc';
+        ctx.font = `700 ${compact ? 9 : 10}px ui-monospace, SFMono-Regular, Menlo, monospace`;
+        ctx.fillText(node.getVal(), rightX + 6, ny + 1);
+      });
+
+      // 5) Floating HUD callout pinned to rotating 3D anchor node on torus
+      if (!compact) {
+        const anchorPt = transformPt(angle * 0.55 + 1.1, 0.4);
+        const tagText = isThinking
+          ? `CORE // ${(TORUS_CTX.phase || 'SCAN').toUpperCase()}`
+          : 'FAIR-CUT // AUTO-LEARN';
+        ctx.fillStyle = '#fde047';
+        ctx.beginPath();
+        ctx.arc(anchorPt.x, anchorPt.y, 3.2, 0, Math.PI * 2);
+        ctx.fill();
+
+        const tx = Math.max(leftX + busW + 8, Math.min(rightX - 122, anchorPt.x - 56));
+        const ty = anchorPt.y < cy ? Math.max(26, anchorPt.y - 30) : Math.min(H - 26, anchorPt.y + 18);
+        ctx.strokeStyle = 'rgba(250, 204, 21, 0.75)';
+        ctx.lineWidth = 1;
+        ctx.beginPath();
+        ctx.moveTo(anchorPt.x, anchorPt.y);
+        ctx.lineTo(tx + 48, ty + 8);
+        ctx.stroke();
+
+        drawRoundedBox(tx, ty, 112, 16, 'rgba(2, 8, 23, 0.92)', 'rgba(250, 204, 21, 0.7)');
+        ctx.fillStyle = '#fde047';
+        ctx.font = '700 8.5px ui-monospace, SFMono-Regular, Menlo, monospace';
+        ctx.textBaseline = 'middle';
+        ctx.fillText(tagText, tx + 6, ty + 8.5);
+      }
+
+      ctx.restore();
+    }
+
+    requestAnimationFrame(frame);
+  }
+
   // ==================== AI BRAIN AUTOPILOT ENGINE ====================
   const BRAIN_PHASES = ['vision', 'planning', 'cutting', 'voiceover', 'effects', 'done'];
 
   function setBrainPhase(activePhase, isThinking = true) {
+    TORUS_CTX.phase = activePhase || '';
+    TORUS_CTX.thinking = Boolean(isThinking && activePhase !== 'done');
+    const liveStat = $('brainHudLiveStat');
+    if (liveStat) {
+      liveStat.textContent = TORUS_CTX.thinking
+        ? `PHASE: ${(activePhase || 'SCAN').toUpperCase()} • FEED: BOOST`
+        : (activePhase === 'done' ? 'SYNAPSES: SYNCED • MP4 READY' : 'SYNAPSES: 4,096 • AUTO-FEED: ON');
+    }
+
     const orb = $('brainOrb');
     if (orb) orb.classList.toggle('thinking', isThinking && activePhase !== 'done');
     const activeIdx = BRAIN_PHASES.indexOf(activePhase);
@@ -2740,6 +3071,7 @@
       $('brainPreviewPlayer').style.display = 'none';
     }
     if ($('brainPreviewEmpty')) $('brainPreviewEmpty').style.display = 'flex';
+    state.brain.livePct = 5;
     if ($('brainProgressWrap')) $('brainProgressWrap').style.display = 'flex';
     if ($('brainProgressBar')) $('brainProgressBar').style.width = '5%';
     if ($('brainProgressPct')) $('brainProgressPct').textContent = '5%';
@@ -2786,6 +3118,7 @@
         }
 
         const pct = typeof job.progressPct === 'number' ? job.progressPct : 10;
+        state.brain.livePct = pct;
         const elapsed = Number(job.elapsedSec) || 0;
         const etaStr = job.etaSec > 0 ? ` • Dự kiến xong sau ~${formatEtaLabel(job.etaSec)}` : ' • Đang ước tính...';
         if ($('brainProgressBar')) $('brainProgressBar').style.width = `${pct}%`;
@@ -2796,6 +3129,7 @@
         }
 
         if (job.status === 'done') {
+          state.brain.livePct = 100;
           setBrainPhase('done', false);
           if ($('brainProgressBar')) $('brainProgressBar').style.width = '100%';
           if ($('brainProgressPct')) $('brainProgressPct').textContent = '100%';

@@ -285,14 +285,13 @@
             </div>
 
             <div class="brain-core-visual">
-              <div class="brain-holo-stage" id="brainOrb">
-                <div class="holo-ring-outer"></div>
-                <div class="holo-ring-inner"></div>
-                <div class="brain-absorb-ripple"></div>
-                <div class="brain-holo-core">
-                  <img src="/assets/ai-brain-3d.jpg" alt="3D Holographic AI Brain" />
-                  <div class="holo-scanline"></div>
+              <div class="brain-torus-hud" id="brainOrb">
+                <div class="hud-top-telemetry">
+                  <span class="hud-tag-left">● NEURALCUT // 3D TORUS CORE</span>
+                  <span class="hud-tag-right" id="brainHudLiveStat">SYNAPSES: 4,096 • AUTO-FEED: ON</span>
                 </div>
+                <canvas id="brainTorusCanvas" class="brain-torus-canvas" aria-label="3D Neural Torus Core"></canvas>
+                <div class="holo-scanline"></div>
               </div>
 
               <div class="signal-pipeline">

@@ -194,7 +194,10 @@ const server = http.createServer(async (req, res) => {
       res.writeHead(404);
       return res.end('UI not found');
     }
-    res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
+    res.writeHead(200, {
+      'Content-Type': 'text/html; charset=utf-8',
+      'Cache-Control': 'no-store, must-revalidate'
+    });
     return fs.createReadStream(htmlPath).pipe(res);
   }
 
@@ -205,7 +208,10 @@ const server = http.createServer(async (req, res) => {
       return res.end('Not found');
     }
     const cType = pathname.endsWith('.css') ? 'text/css; charset=utf-8' : 'application/javascript; charset=utf-8';
-    res.writeHead(200, { 'Content-Type': cType });
+    res.writeHead(200, {
+      'Content-Type': cType,
+      'Cache-Control': 'no-store, must-revalidate'
+    });
     return fs.createReadStream(staticFile).pipe(res);
   }
 
