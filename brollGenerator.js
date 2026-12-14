@@ -11,7 +11,7 @@ const IS_CLOUD = Boolean(
   process.env.RENDER_EXTERNAL_URL ||
   process.env.PORT === '10000'
 );
-let geminiImageQuotaBlocked = false;
+let geminiQuotaBlockedUntil = 0;
 
 function runExec(bin, args, cwd, timeoutMs = 60000) {
   return new Promise((resolve, reject) => {
@@ -23,75 +23,135 @@ function runExec(bin, args, cwd, timeoutMs = 60000) {
 }
 
 async function tryGeminiImage(prompt, outPath, ratio = '9:16') {
-  if (geminiImageQuotaBlocked) return false;
+  if (Date.now() < geminiQuotaBlockedUntil) return false;
   const apiKey = getGeminiApiKey();
   if (!apiKey) return false;
-  const ai = new GoogleGenAI({ apiKey, apiVersion: 'v1beta' });
-  const aspect = ['9:16', '16:9', '1:1'].includes(ratio) ? ratio : '9:16';
-  try {
-    const r = await Promise.race([
-      ai.interactions.create({
-        model: 'gemini-3.1-flash-image',
-        response_modalities: ['image'],
-        generation_config: { image_config: { aspect_ratio: aspect, image_size: '512' } },
-        input: `${prompt}, cinematic photography, high contrast, ultra sharp, no text overlay`
-      }),
-      new Promise((_, rej) => setTimeout(() => rej(new Error('GEMINI_IMAGE_TIMEOUT')), 7000))
-    ]);
-    const imgOut = (r.outputs || []).find((o) => o.type === 'image' && o.data);
-    if (imgOut && imgOut.data) {
-      fs.writeFileSync(outPath, Buffer.from(imgOut.data, 'base64'));
-      if (fs.statSync(outPath).size > 4000) return true;
-    }
-  } catch (err) {
-    const msg = String(err && err.message ? err.message : '');
-    if (msg.includes('429') || msg.includes('RESOURCE_EXHAUSTED') || msg.includes('limit: 0')) {
-      geminiImageQuotaBlocked = true;
+  const ai = new GoogleGenAI({ apiKey });
+  const aspectHint = ratio === '16:9' ? 'widescreen 16:9 horizontal framing' : ratio === '1:1' ? 'square 1:1 framing' : 'vertical 9:16 TikTok framing';
+  const models = ['gemini-nano-banana-2.1', 'gemini-3.1-flash-lite-image'];
+
+  for (const model of models) {
+    try {
+      const r = await Promise.race([
+        ai.interactions.create({
+          model,
+          input: `${prompt}, ${aspectHint}, photorealistic commercial photography, natural lighting, ultra crisp details, no text or watermarks`
+        }),
+        new Promise((_, rej) => setTimeout(() => rej(new Error('GEMINI_IMAGE_TIMEOUT')), 15000))
+      ]);
+      const imgData =
+        (r && r.output_image && r.output_image.data) ||
+        (Array.isArray(r && r.outputs) && (r.outputs.find((o) => o.type === 'image' && o.data) || {}).data);
+      if (imgData) {
+        fs.writeFileSync(outPath, Buffer.from(imgData, 'base64'));
+        if (fs.statSync(outPath).size > 4000) return true;
+      }
+    } catch (err) {
+      const msg = String(err && err.message ? err.message : '');
+      if (msg.includes('429') || msg.includes('RESOURCE_EXHAUSTED')) {
+        geminiQuotaBlockedUntil = Date.now() + 45000;
+        break;
+      }
     }
   }
   return false;
 }
 
-function tryPollinationsImage(prompt, outPath, width = 540, height = 960) {
-  const cleanPrompt = `${prompt}, cinematic lighting, ultra detailed commercial photography, clean composition, no words, no text`;
-  const url = `https://image.pollinations.ai/prompt/${encodeURIComponent(cleanPrompt)}?width=${width}&height=${height}&nologo=true&seed=${Math.floor(Math.random() * 99999)}`;
+function fetchJson(url, timeoutMs = 6000) {
   return new Promise((resolve) => {
-    const req = https.get(url, { headers: { 'User-Agent': 'NeuralCut-Broll/1.0' }, timeout: 9000 }, (res) => {
+    const req = https.get(url, { headers: { 'User-Agent': 'NeuralCut-Studio/2.0 (video-broll)' }, timeout: timeoutMs }, (res) => {
+      if (res.statusCode !== 200) {
+        res.resume();
+        return resolve(null);
+      }
+      let raw = '';
+      res.on('data', (c) => { raw += c.toString(); });
+      res.on('end', () => {
+        try { resolve(JSON.parse(raw)); } catch (_) { resolve(null); }
+      });
+    });
+    req.on('timeout', () => { req.destroy(); resolve(null); });
+    req.on('error', () => resolve(null));
+  });
+}
+
+function downloadBinary(url, outPath, timeoutMs = 8000) {
+  return new Promise((resolve) => {
+    const req = https.get(url, { headers: { 'User-Agent': 'NeuralCut-Studio/2.0 (video-broll)' }, timeout: timeoutMs }, (res) => {
+      if (res.statusCode >= 300 && res.statusCode < 400 && res.headers.location) {
+        res.resume();
+        return downloadBinary(res.headers.location, outPath, timeoutMs).then(resolve);
+      }
       if (res.statusCode !== 200) {
         res.resume();
         return resolve(false);
       }
+      const ctype = String(res.headers['content-type'] || '');
       const chunks = [];
       res.on('data', (c) => chunks.push(c));
       res.on('end', () => {
         const buf = Buffer.concat(chunks);
-        const ctype = String(res.headers['content-type'] || '');
-        if (buf.length > 4500 && ctype.startsWith('image/')) {
+        if (buf.length > 5000 && ctype.startsWith('image/')) {
           fs.writeFileSync(outPath, buf);
           return resolve(true);
         }
         resolve(false);
       });
     });
-    req.on('timeout', () => {
-      req.destroy();
-      resolve(false);
-    });
+    req.on('timeout', () => { req.destroy(); resolve(false); });
     req.on('error', () => resolve(false));
   });
 }
 
-async function generateLocalTechGridImage(outPath, width = 540, height = 960, seedIdx = 0) {
-  const tints = ['0x0b1636', '0x1e0f2e', '0x0c2229', '0x231509'];
-  const bg = tints[seedIdx % tints.length];
+async function tryWikimediaCommonsPhoto(searchQuery, outPath) {
+  const q = String(searchQuery || '').replace(/[^\p{L}\p{N}\s-]/gu, ' ').trim();
+  if (!q) return false;
+  const apiUrl = `https://commons.wikimedia.org/w/api.php?action=query&generator=search&gsrnamespace=6&gsrsearch=${encodeURIComponent(q)}&gsrlimit=6&prop=imageinfo&iiprop=url|mime|size&iiurlwidth=960&format=json`;
+  const data = await fetchJson(apiUrl, 6000);
+  const pages = data && data.query && data.query.pages ? Object.values(data.query.pages) : [];
+  for (const p of pages) {
+    const info = p && Array.isArray(p.imageinfo) ? p.imageinfo[0] : null;
+    if (!info) continue;
+    if (!/^image\/(jpeg|jpg|png|webp)$/i.test(info.mime || '')) continue;
+    if ((info.width || 0) < 480 || (info.height || 0) < 360) continue;
+    const candidateUrl = info.thumburl || info.url;
+    if (candidateUrl && (await downloadBinary(candidateUrl, outPath, 8000))) {
+      return true;
+    }
+  }
+  return false;
+}
+
+function tryPollinationsImage(prompt, outPath, width = 540, height = 960) {
+  const cleanPrompt = `${prompt}, photorealistic commercial photography, crisp focus, natural light, no text, no logos`;
+  const url = `https://image.pollinations.ai/prompt/${encodeURIComponent(cleanPrompt)}?width=${width}&height=${height}&nologo=true&seed=${Math.floor(Math.random() * 99999)}`;
+  return downloadBinary(url, outPath, 11000);
+}
+
+async function extractSourceCloseUpImage(sourceVideoPath, startSec, outPath, width = 540, height = 960) {
+  if (sourceVideoPath && fs.existsSync(sourceVideoPath)) {
+    try {
+      const ts = Math.max(0.2, Number(startSec) || 1.5).toFixed(2);
+      await runExec(ffmpegPath, [
+        '-y', '-hide_banner', '-loglevel', 'error',
+        '-ss', ts,
+        '-i', sourceVideoPath,
+        '-frames:v', '1',
+        '-vf', `crop=iw*0.72:ih*0.72:(iw-iw*0.72)/2:(ih-ih*0.72)/2,scale=${width}:${height}:force_original_aspect_ratio=increase:flags=fast_bilinear,crop=${width}:${height},eq=contrast=1.10:saturation=1.16:brightness=0.02,unsharp=5:5:0.8`,
+        outPath
+      ], path.dirname(outPath), 20000);
+      if (fs.existsSync(outPath) && fs.statSync(outPath).size > 2000) return true;
+    } catch (_) {}
+  }
   await runExec(ffmpegPath, [
     '-y', '-hide_banner', '-loglevel', 'error',
     '-f', 'lavfi',
-    '-i', `color=c=${bg}:s=${width}x${height}:d=1`,
-    '-vf', `drawgrid=w=${Math.round(width / 8)}:h=${Math.round(width / 8)}:t=1:c=0x00e5ff@0.18,vignette=PI/4`,
+    '-i', `color=c=0x16120d:s=${width}x${height}:d=1`,
+    '-vf', `vignette=PI/4`,
     '-frames:v', '1',
     outPath
   ], path.dirname(outPath));
+  return true;
 }
 
 /**
@@ -105,7 +165,8 @@ async function buildBrollClipSegment({
   height,
   fps = 24,
   ratio = '9:16',
-  userBrollPaths = []
+  userBrollPaths = [],
+  sourceVideoPath = ''
 }) {
   const dur = Math.max(1.2, Math.min(5.0, Number(beat.durationSec) || 2.4));
   const outClipPath = path.join(workDir, `broll_seg_${idx}.mp4`);
@@ -124,15 +185,19 @@ async function buildBrollClipSegment({
   if (chosenSource && fs.existsSync(chosenSource)) {
     isVideoSrc = /\.(mp4|mov|mkv|webm|m4v)$/i.test(chosenSource);
   } else {
-    // Priority 2: AI Generated B-Roll image (Gemini -> Pollinations -> Local Tech Grid)
+    // Priority 2: Nano Banana 2.1 AI image -> Wikimedia Real Photo -> Pollinations -> Source-Video Close-Up Zoom
     const imgPath = path.join(workDir, `broll_img_${idx}.jpg`);
-    const prompt = beat.imagePrompt || beat.topic || 'Modern commercial tech studio background';
+    const prompt = beat.imagePrompt || beat.topic || 'Photorealistic commercial close-up photography';
+    const searchKw = beat.searchQuery || beat.topic || '';
     let ok = await tryGeminiImage(prompt, imgPath, ratio);
+    if (!ok && searchKw) {
+      ok = await tryWikimediaCommonsPhoto(searchKw, imgPath);
+    }
     if (!ok) {
       ok = await tryPollinationsImage(prompt, imgPath, overW, overH);
     }
     if (!ok) {
-      await generateLocalTechGridImage(imgPath, overW, overH, idx);
+      await extractSourceCloseUpImage(sourceVideoPath, beat.startSec, imgPath, overW, overH);
     }
     chosenSource = imgPath;
     isVideoSrc = false;

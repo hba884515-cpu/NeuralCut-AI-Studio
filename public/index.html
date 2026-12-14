@@ -162,32 +162,27 @@
           </div>
 
           <div class="glass-card hero-showcase">
-            <div class="mock-studio-screen">
-              <div class="mock-topbar">
-                <div class="mock-dots"><i></i><i></i><i></i></div>
-                <span>NeuralCut AI Timeline Preview • 1080×1920</span>
+            <div class="hero-brain-hud" id="heroBrainHud">
+              <div class="hud-top-telemetry">
+                <span class="hud-tag-left">● LIVE ENGINE // BỘ NÃO 3D ĐANG QUAY LIÊN TỤC</span>
+                <span class="hud-tag-right" id="heroTrendSyncBadge">🔄 SYNC KHO MẪU: 12 HOT TREND READY</span>
               </div>
-              <div class="mock-canvas">
-                <div class="mock-hook-pill">🔥 AI Hook: Bí mật tăng tỷ lệ giữ chân 82%</div>
-                <div class="mock-sub-pill">AI đang tự động căn nhịp và tạo phụ đề...</div>
-              </div>
-              <div class="mock-timeline">
-                <div class="mock-track">
-                  <div class="mock-seg clip-video" style="width: 44%">Video Cut #1</div>
-                  <div class="mock-seg clip-video" style="width: 30%">Zoom AI</div>
-                  <div class="mock-seg clip-video" style="width: 24%">Outro</div>
-                </div>
-                <div class="mock-track">
-                  <div class="mock-seg clip-audio" style="width: 98%">Voice + Neon Synth BGM (-14 LUFS)</div>
-                </div>
-                <div class="mock-track">
-                  <div class="mock-seg clip-sub" style="width: 32%">Phụ đề #1</div>
-                  <div class="mock-seg clip-sub" style="width: 36%">Phụ đề #2</div>
-                  <div class="mock-seg clip-sub" style="width: 26%">CTA</div>
-                </div>
+              <canvas id="heroBrainCanvas" class="hero-brain-canvas" aria-label="Bộ Não AI 3D Đồng Bộ Kho Mẫu"></canvas>
+              <div class="holo-scanline" style="opacity:0.65; animation: laserSweep 2.6s ease-in-out infinite;"></div>
+              <div class="hero-brain-overlay-pill" id="heroBrainSyncPill">
+                ⚡ Bộ Não AI đang học xu hướng &amp; cập nhật mẫu dựng mới sang Kho Mẫu Video...
               </div>
             </div>
-            <div style="display:flex; justify-content:space-between; align-items:center; gap:10px;">
+
+            <div class="hero-synced-wrap">
+              <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; margin-bottom:8px;">
+                <span style="font-size:12px; font-weight:700; color:var(--cyan-400);">✨ MẪU ĐANG ĐỒNG BỘ TỪ BỘ NÃO → KHO MẪU</span>
+                <button type="button" class="mini-hud-btn" data-goto="templates">Xem tất cả 12 mẫu →</button>
+              </div>
+              <div class="hero-synced-list" id="heroSyncedTemplates"></div>
+            </div>
+
+            <div style="display:flex; justify-content:space-between; align-items:center; gap:10px; flex-wrap:wrap;">
               <span class="badge badge-blue">Tài khoản mặc định: admin / 123456</span>
               <button class="btn btn-primary btn-sm" id="btnHomeQuickLogin">Mở Dự án & Kho Video →</button>
             </div>
@@ -240,6 +235,7 @@
           </div>
         </div>
 
+        <div class="brain-infinite-viewport" id="brainInfiniteViewport">
         <div class="brain-board" id="brainWorkspaceBoard">
           <!-- MODULE 1: NẠP VIDEO CHO BỘ NÃO AI -->
           <div class="glass-card brain-module" data-brain-panel="ingest" id="brainPanelIngest">
@@ -428,7 +424,17 @@
             </div>
 
             <div class="control-group">
-              <div class="control-label"><span>📐 Tỷ lệ khung hình</span></div>
+              <div class="control-label">
+                <span>✨ Mẫu từ Kho Mẫu AI</span>
+                <button type="button" class="chip-btn" data-goto="templates" style="padding:3px 9px; font-size:11px;">Đổi mẫu →</button>
+              </div>
+              <div id="brainActiveTemplatePill" class="brain-ai-advice">
+                🧠 Đang để AI tự chọn phong cách theo nội dung video (chưa khóa theo mẫu cố định)
+              </div>
+            </div>
+
+            <div class="control-group">
+              <div class="control-label"><span>📐 Tỷ lệ khung hình (AI đo &amp; khuyến nghị)</span></div>
               <div class="ratio-pills" id="brainRatioGroup">
                 <button type="button" class="chip-btn active" data-brain-ratio="auto">🧠 Theo AI</button>
                 <button type="button" class="chip-btn" data-brain-ratio="9:16">9:16</button>
@@ -438,7 +444,45 @@
             </div>
 
             <div class="control-group">
-              <div class="control-label"><span>🎬 Chế độ Đạo Diễn AI (theo 5 mẫu TikTok Pro)</span></div>
+              <div class="control-label"><span>🎵 Nhạc nền BGM (AI đo video nào cần nhạc)</span></div>
+              <select class="select" id="brainBgmSelect">
+                <option value="auto">🧠 Theo khuyến nghị AI (tự đo xem video cần nhạc không)</option>
+                <option value="none">🔇 Không chèn nhạc nền (giữ âm thanh sạch, không lệch nhịp)</option>
+                <option value="acoustic_warm.mp3">🎸 Acoustic Warm — Ấm áp, ẩm thực / bán hàng</option>
+                <option value="chill_education.mp3">🎹 Chill Lo-Fi — Nhẹ nhàng, chuyên gia / chia sẻ</option>
+                <option value="hot_trend_beat.mp3">🔥 Hot Trend Beat — Bắt nhịp TikTok sôi động</option>
+                <option value="cyber_ai_pulse.mp3">⚡ Cyber AI Pulse — Công nghệ / Review nhanh</option>
+              </select>
+              <div id="brainBgmAdvice" class="brain-ai-advice" style="margin-top:6px;">
+                🎧 Bấm "Đo lường trước" hoặc thả video để AI nghe &amp; gợi ý nhạc nền phù hợp.
+              </div>
+            </div>
+
+            <div class="control-group">
+              <div class="control-label"><span>🔀 Chuyển cảnh &amp; Nhịp dựng (Nhẹ nhàng / Mạnh mẽ)</span></div>
+              <div class="ratio-pills" id="brainTransitionMoodGroup">
+                <button type="button" class="chip-btn active" data-trans-mood="auto">🧠 Theo AI</button>
+                <button type="button" class="chip-btn" data-trans-mood="gentle">🌸 Nhẹ nhàng</button>
+                <button type="button" class="chip-btn" data-trans-mood="balanced">🎬 Cân bằng</button>
+                <button type="button" class="chip-btn" data-trans-mood="dynamic">⚡ Mạnh mẽ</button>
+              </div>
+              <select class="select" id="brainTransitionOverride" style="margin-top:6px;">
+                <option value="auto">🔄 Chuyển cảnh: Tự động theo nhịp vừa chọn</option>
+                <option value="fade">Fade / Dissolve (Mờ êm cảm xúc)</option>
+                <option value="light_leak">Light Leak (Chớp sáng nghệ thuật)</option>
+                <option value="zoom">Zoom AI (Phóng chuyển cảnh mượt)</option>
+                <option value="wipe_slide">Wipe / Slide (Trượt ngang sạch)</option>
+                <option value="whip_pan">Whip Pan (Lia máy tốc độ cao)</option>
+                <option value="glitch">Glitch (Nhiễu kỹ thuật số mạnh)</option>
+                <option value="motion_blur">Motion Blur (Nhòe chuyển động nhanh)</option>
+              </select>
+              <div id="brainTransAdvice" class="brain-ai-advice" style="margin-top:6px;">
+                🎞️ AI sẽ gợi ý chuyển cảnh nhẹ nhàng hay mạnh mẽ khớp đúng ngữ cảnh video.
+              </div>
+            </div>
+
+            <div class="control-group">
+              <div class="control-label"><span>🎬 Chế độ Đạo Diễn AI (theo mẫu TikTok Pro)</span></div>
               <select class="select" id="brainDirectorMode">
                 <option value="auto">🧠 AI Tự Chọn Phong Cách Tốt Nhất (Auto Director)</option>
                 <option value="review_broll">🎥 Review &amp; Chèn Cảnh Minh Họa (B-Roll Cutaway)</option>
@@ -454,7 +498,7 @@
               </div>
               <input type="file" id="brollFileInput" accept="video/*,image/*" multiple style="display:none;" />
               <select class="select" id="brainBrollSelect" multiple size="2" style="min-height:58px;">
-                <option value="">✨ Để trống = AI tự vẽ &amp; chèn B-Roll minh họa</option>
+                <option value="">✨ Để trống = AI tự tìm &amp; vẽ minh họa đúng nội dung video</option>
               </select>
             </div>
 
@@ -463,13 +507,13 @@
               <select class="select" id="brainVoiceoverMode">
                 <option value="auto">🧠 Bộ Não tự quyết (tự thêm lời đọc AI nếu video câm)</option>
                 <option value="yes">✅ Luôn thêm lời đọc AI tiếng Việt (Voiceover)</option>
-                <option value="no">🔇 Không thêm lời — chỉ cắt ghép, hiệu ứng & nhạc nền</option>
+                <option value="no">🔇 Không thêm lời — chỉ cắt ghép, hiệu ứng &amp; nhạc nền</option>
               </select>
             </div>
 
             <div class="director-toggles-grid">
               <label class="toggle-row" style="margin:0;">
-                <span>🎞️ Chèn B-Roll minh họa</span>
+                <span>🎞️ Chèn B-Roll đúng ngữ cảnh</span>
                 <input type="checkbox" id="brainEnableBroll" checked />
               </label>
               <label class="toggle-row" style="margin:0;">
@@ -502,14 +546,18 @@
             </div>
 
             <div class="toggle-row">
-              <span>⚡ Tự động Edit & Xuất MP4 ngay khi nạp video</span>
-              <input type="checkbox" id="brainAutoExecuteToggle" checked />
+              <span>⚡ Tự chạy luôn khi tải lên (Tắt = AI đo trước để bạn chọn &amp; bấm Tiến Hành)</span>
+              <input type="checkbox" id="brainAutoExecuteToggle" />
             </div>
 
             <div class="toggle-row">
               <span>💻 Chế độ tối ưu tốc độ MacBook</span>
               <input type="checkbox" id="brainFastPreset" checked />
             </div>
+
+            <button type="button" class="btn btn-neon" id="btnBrainProceed" style="width:100%; padding:13px 16px; font-size:14.5px; font-weight:800;">
+              ▶️ Xác Nhận Quyết Định &amp; Tiến Hành Dựng Ngay → Bộ Não 3D
+            </button>
           </div>
 
           <!-- MODULE 4: KHUNG XEM THỬ VIDEO (DÂY DẪN RIÊNG TỪ BỘ NÃO AI) -->
@@ -545,6 +593,7 @@
               </div>
             </div>
           </div>
+        </div>
         </div>
 
         <!-- NOTICE BANNER DIRECTLY BELOW BRAIN WORKSPACE -->

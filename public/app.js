@@ -488,6 +488,10 @@
     latestResult: null,
     brain: {
       ratioMode: 'auto',
+      bgmDecision: 'auto',
+      transitionMood: 'auto',
+      transitionStyleOverride: 'auto',
+      selectedTemplate: null,
       voiceoverMode: 'auto',
       directorMode: 'auto',
       lastPlan: null,
@@ -678,12 +682,17 @@
       return;
     }
     state.view = view;
+    const mainEl = document.querySelector('.main-content');
+    if (mainEl) mainEl.classList.toggle('is-infinite-brain', view === 'brain');
     document.querySelectorAll('.view-section').forEach((el) => {
       el.classList.toggle('active', el.id === `view-${view}`);
     });
     document.querySelectorAll('#mainNav .nav-pill').forEach((btn) => {
       btn.classList.toggle('active', btn.dataset.view === view);
     });
+    if (view === 'brain') {
+      refreshFreeBoardBounds($('brainWorkspaceBoard'));
+    }
     if (view === 'editor') {
       syncEditorControlsFromState();
       renderTimeline();
@@ -1666,8 +1675,17 @@
     state.editor.contrast = tpl.contrast;
     state.editor.saturation = tpl.saturation;
 
+    state.brain.selectedTemplate = tpl;
     state.brain.directorMode = tpl.directorMode || 'auto';
+    state.brain.transitionStyleOverride = tpl.transitionStyle || 'auto';
     if ($('brainDirectorMode')) $('brainDirectorMode').value = state.brain.directorMode;
+    if ($('brainTransitionOverride') && tpl.transitionStyle) {
+      const opt = Array.from($('brainTransitionOverride').options).find((o) => o.value === tpl.transitionStyle);
+      if (opt) $('brainTransitionOverride').value = tpl.transitionStyle;
+    }
+    if ($('brainActiveTemplatePill')) {
+      $('brainActiveTemplatePill').innerHTML = `✨ Đang khóa theo mẫu: <strong>${escapeHtml(tpl.title)}</strong> (${escapeHtml(tpl.ratio)} • ${escapeHtml(tpl.transitionStyle)} • ${escapeHtml(tpl.effectPreset)})`;
+    }
     if ($('brainEnableLogoCard') && tpl.logoEndCard !== undefined) {
       $('brainEnableLogoCard').checked = Boolean(tpl.logoEndCard);
     }
@@ -2421,8 +2439,37 @@
       });
     }
 
+    if ($('brainBgmSelect')) {
+      $('brainBgmSelect').addEventListener('change', (e) => {
+        state.brain.bgmDecision = e.target.value;
+      });
+    }
+    if ($('brainTransitionMoodGroup')) {
+      $('brainTransitionMoodGroup').querySelectorAll('[data-trans-mood]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          state.brain.transitionMood = btn.dataset.transMood || 'auto';
+          $('brainTransitionMoodGroup').querySelectorAll('[data-trans-mood]').forEach((b) => {
+            b.classList.toggle('active', b === btn);
+          });
+        });
+      });
+    }
+    if ($('brainTransitionOverride')) {
+      $('brainTransitionOverride').addEventListener('change', (e) => {
+        state.brain.transitionStyleOverride = e.target.value;
+      });
+    }
+
     if ($('btnBrainMeasureOnly')) $('btnBrainMeasureOnly').addEventListener('click', measureBrainOnly);
     if ($('btnBrainExecute')) $('btnBrainExecute').addEventListener('click', startBrainAutopilot);
+    if ($('btnBrainProceed')) {
+      $('btnBrainProceed').addEventListener('click', () => {
+        const cortex = $('brainPanelCortex');
+        if (cortex) cortex.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        triggerTorusBurst('#facc15', 1600);
+        startBrainAutopilot();
+      });
+    }
     if ($('btnBrainSendToEditor')) {
       $('btnBrainSendToEditor').addEventListener('click', () => {
         applyBrainPlanToEditor(state.brain.lastPlan, state.brain.lastResult?.appliedRatio);
@@ -2516,28 +2563,37 @@
   }
 
   function getDefaultFreeCoords(board) {
-    const bw = Math.max(760, board?.clientWidth || Math.min(1320, window.innerWidth - 64));
+    const bw = Math.max(920, board?.clientWidth || Math.min(1680, window.innerWidth - 48));
     const gap = 18;
-    const colW = Math.floor((bw - gap) / 2);
+    const leftColW = Math.round((bw - gap) * 0.43);
+    const rightColW = Math.round((bw - gap) * 0.56);
     return {
-      ingest: { x: 0, y: 0, w: colW, h: 495, z: 2 },
-      cortex: { x: colW + gap, y: 0, w: colW, h: 610, z: 3 },
-      controls: { x: 0, y: 513, w: colW, h: 520, z: 2 },
-      preview: { x: colW + gap, y: 628, w: colW, h: 440, z: 2 }
+      ingest: { x: 0, y: 0, w: leftColW, h: 495, z: 2 },
+      cortex: { x: leftColW + gap, y: 0, w: rightColW, h: 720, z: 3 },
+      controls: { x: 0, y: 513, w: leftColW, h: 700, z: 2 },
+      preview: { x: leftColW + gap, y: 738, w: rightColW, h: 475, z: 2 }
     };
   }
 
   function refreshFreeBoardBounds(board) {
     if (!board || !board.classList.contains('layout-free')) {
-      if (board) board.style.minHeight = '';
+      if (board) {
+        board.style.minHeight = '';
+        board.style.minWidth = '';
+      }
       return;
     }
-    let maxBottom = 980;
+    let maxRight = Math.max(1280, (board.parentElement?.clientWidth || window.innerWidth) - 20);
+    let maxBottom = 1220;
     board.querySelectorAll('.brain-module').forEach((card) => {
+      const left = parseFloat(card.style.left) || 0;
       const top = parseFloat(card.style.top) || 0;
+      const w = card.offsetWidth || parseFloat(card.style.width) || 460;
       const h = card.offsetHeight || parseFloat(card.style.height) || 400;
-      if (top + h + 40 > maxBottom) maxBottom = Math.ceil(top + h + 40);
+      if (left + w + 80 > maxRight) maxRight = Math.ceil(left + w + 80);
+      if (top + h + 80 > maxBottom) maxBottom = Math.ceil(top + h + 80);
     });
+    board.style.minWidth = `${maxRight}px`;
     board.style.minHeight = `${maxBottom}px`;
   }
 
@@ -2574,11 +2630,11 @@
     const order = panels.map((p) => p.dataset.brainPanel);
     const wide = panels.filter((p) => p.classList.contains('is-wide')).map((p) => p.dataset.brainPanel);
     const mode = getBoardMode(board);
-    const prevRaw = localStorage.getItem('nc_brain_layout_v3');
+    const prevRaw = localStorage.getItem('nc_brain_layout_v4');
     let prevFree = null;
     try { prevFree = prevRaw ? JSON.parse(prevRaw).free : null; } catch (_) {}
     const free = mode === 'free' ? readFreeCoords(board) : prevFree;
-    localStorage.setItem('nc_brain_layout_v3', JSON.stringify({ order, wide, mode, free }));
+    localStorage.setItem('nc_brain_layout_v4', JSON.stringify({ order, wide, mode, free }));
   }
 
   function applyBrainBoardLayout(saved) {
@@ -2656,7 +2712,7 @@
     });
 
     try {
-      const raw = localStorage.getItem('nc_brain_layout_v3');
+      const raw = localStorage.getItem('nc_brain_layout_v4');
       if (raw) {
         applyBrainBoardLayout(JSON.parse(raw));
       } else {
@@ -2678,11 +2734,10 @@
         const startY = e.clientY;
         const startW = card.offsetWidth;
         const startH = card.offsetHeight;
-        const maxW = Math.max(360, (board.clientWidth || 1200) - (parseFloat(card.style.left) || 0) - 4);
 
         const onMove = (ev) => {
-          const nw = Math.max(300, Math.min(maxW, Math.round(startW + (ev.clientX - startX))));
-          const nh = Math.max(240, Math.round(startH + (ev.clientY - startY)));
+          const nw = Math.max(300, Math.min(2600, Math.round(startW + (ev.clientX - startX))));
+          const nh = Math.max(240, Math.min(2400, Math.round(startH + (ev.clientY - startY))));
           card.style.width = `${nw}px`;
           card.style.height = `${nh}px`;
           refreshFreeBoardBounds(board);
@@ -2710,7 +2765,7 @@
 
         e.preventDefault();
 
-        // Freeform X/Y absolute dragging anywhere on screen
+        // Freeform X/Y absolute dragging anywhere on infinite workspace
         if (board.classList.contains('layout-free') && window.innerWidth >= 980) {
           let maxZ = 2;
           board.querySelectorAll('.brain-module').forEach((m) => {
@@ -2722,7 +2777,6 @@
           const startY = e.clientY;
           const origLeft = parseFloat(sourceCard.style.left) || 0;
           const origTop = parseFloat(sourceCard.style.top) || 0;
-          const maxLeft = Math.max(0, (board.clientWidth || 1200) - sourceCard.offsetWidth);
           let moved = false;
 
           const onFreeMove = (ev) => {
@@ -2731,7 +2785,7 @@
             if (!moved && Math.hypot(dx, dy) < 4) return;
             moved = true;
             sourceCard.classList.add('is-dragging');
-            const nl = Math.max(0, Math.min(maxLeft, Math.round(origLeft + dx)));
+            const nl = Math.max(0, Math.round(origLeft + dx));
             const nt = Math.max(0, Math.round(origTop + dy));
             sourceCard.style.left = `${nl}px`;
             sourceCard.style.top = `${nt}px`;
@@ -2886,6 +2940,277 @@
     TORUS_CTX.burstUntil = performance.now() + durationMs;
   }
 
+  function renderHomeSyncedTemplates() {
+    const wrap = $('heroSyncedTemplates');
+    if (!wrap) return;
+    const picked = VIDEO_TEMPLATES.slice(0, 3);
+    wrap.innerHTML = picked
+      .map(
+        (t) => `
+      <button type="button" class="hero-sync-card" data-hero-tpl="${escapeHtml(t.id)}" title="Bấm để dùng ngay mẫu ${escapeHtml(t.title)}">
+        ${t.previewImg ? `<img src="${escapeHtml(t.previewImg)}" alt="${escapeHtml(t.title)}" loading="lazy" />` : ''}
+        <div class="sync-scrim"></div>
+        <span>${escapeHtml(t.hotBadge || t.ratio)} • ${escapeHtml(t.transitionStyle)}</span>
+        <strong>${escapeHtml(t.title)}</strong>
+      </button>`
+      )
+      .join('');
+
+    wrap.querySelectorAll('[data-hero-tpl]').forEach((card) => {
+      card.addEventListener('click', () => {
+        const tpl = VIDEO_TEMPLATES.find((x) => x.id === card.dataset.heroTpl);
+        if (!tpl) return;
+        applyTemplatePreset(tpl);
+        state.brain.ratioMode = tpl.ratio || 'auto';
+        document.querySelectorAll('#brainRatioGroup .chip-btn').forEach((b) => {
+          b.classList.toggle('active', b.dataset.brainRatio === state.brain.ratioMode);
+        });
+        showToast(`✨ Đã nạp mẫu "${tpl.title}" từ Bộ Não → Kho Mẫu! Thả video để dựng ngay.`);
+        navigateTo('brain', true);
+      });
+    });
+  }
+
+  function initHeroBrainRenderer() {
+    const canvas = $('heroBrainCanvas');
+    if (!canvas || canvas.dataset.init === '1') return;
+    canvas.dataset.init = '1';
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return;
+
+    const TREND_INPUTS = [
+      { label: 'B-ROLL CẬN CẢNH', color: '#38bdf8' },
+      { label: 'PIP CHUYÊN GIA', color: '#facc15' },
+      { label: 'GIẬT BEAT 2026', color: '#a855f7' },
+      { label: 'WHIP PAN / ZOOM', color: '#34d399' },
+      { label: 'AUTO NHẠC NỀN', color: '#fb923c' }
+    ];
+
+    const SYNC_OUTPUTS = [
+      { label: 'KHO MẪU 9:16', color: '#facc15', val: () => `${VIDEO_TEMPLATES.length} MẪU` },
+      { label: 'B-ROLL AI', color: '#00e5ff', val: () => 'KHỚP 100%' },
+      { label: 'NHẠC DUCKING', color: '#34d399', val: () => 'AUTO SYNC' },
+      { label: 'CAPCUT FX', color: '#a855f7', val: () => 'READY' }
+    ];
+
+    let angle = 0;
+    let prevTs = performance.now();
+    let lastW = 0;
+    let lastH = 0;
+    let lastBannerIdx = -1;
+
+    function project(x, y, z, cx, cy, fov) {
+      const s = fov / Math.max(90, fov + z);
+      return { x: cx + x * s, y: cy + y * s, scale: s, z };
+    }
+
+    function evalBez(p0, p1, p2, p3, t) {
+      const m = 1 - t;
+      return {
+        x: m * m * m * p0.x + 3 * m * m * t * p1.x + 3 * m * t * t * p2.x + t * t * t * p3.x,
+        y: m * m * m * p0.y + 3 * m * m * t * p1.y + 3 * m * t * t * p2.y + t * t * t * p3.y
+      };
+    }
+
+    function frame(now) {
+      requestAnimationFrame(frame);
+      if (document.hidden || state.view !== 'home') {
+        prevTs = now;
+        return;
+      }
+      const rect = canvas.getBoundingClientRect();
+      if (rect.width < 50 || rect.height < 50) {
+        prevTs = now;
+        return;
+      }
+
+      const dpr = Math.min(2, window.devicePixelRatio || 1);
+      const cw = Math.round(rect.width * dpr);
+      const ch = Math.round(rect.height * dpr);
+      if (cw !== lastW || ch !== lastH) {
+        canvas.width = cw;
+        canvas.height = ch;
+        lastW = cw;
+        lastH = ch;
+      }
+
+      const dt = Math.min(0.06, Math.max(0.005, (now - prevTs) / 1000));
+      prevTs = now;
+      angle += dt * 1.45;
+
+      // Cycle live trend update banner every 3.2s
+      const idx = Math.floor(now / 3200) % VIDEO_TEMPLATES.length;
+      if (idx !== lastBannerIdx) {
+        lastBannerIdx = idx;
+        const t = VIDEO_TEMPLATES[idx];
+        const pill = $('heroBrainSyncPill');
+        if (pill && t) {
+          pill.textContent = `🔄 Đang cập nhật vào Kho Mẫu: ${t.title} (${t.transitionStyle} • ${t.effectPreset})`;
+        }
+      }
+
+      ctx.save();
+      ctx.scale(dpr, dpr);
+      const W = rect.width;
+      const H = rect.height;
+      ctx.clearRect(0, 0, W, H);
+
+      const cx = W * 0.49;
+      const cy = H * 0.47;
+      const R = Math.min(W * 0.195, H * 0.31);
+      const r = R * 0.48;
+      const fov = 340;
+      const rotY = angle * 0.85;
+      const rotX = 0.46 + Math.sin(angle * 0.55) * 0.14;
+      const cosY = Math.cos(rotY), sinY = Math.sin(rotY);
+      const cosX = Math.cos(rotX), sinX = Math.sin(rotX);
+
+      const xform = (u, v) => {
+        const px = (R + r * Math.cos(v)) * Math.cos(u);
+        const py = (R + r * Math.cos(v)) * Math.sin(u);
+        const pz = r * Math.sin(v);
+        const x1 = px * cosY - pz * sinY;
+        const z1 = px * sinY + pz * cosY;
+        const y2 = py * cosX - z1 * sinX;
+        const z2 = py * sinX + z1 * cosX;
+        return project(x1, y2, z2, cx, cy, fov);
+      };
+
+      // Left Trend Feeds -> Spinning Torus
+      const leftX = 10;
+      const boxW = W < 440 ? 78 : 104;
+      const topPad = 32;
+      const rowH = (H - 76) / TREND_INPUTS.length;
+      const inTarget = { x: cx - R * 0.35, y: cy };
+
+      TREND_INPUTS.forEach((f, i) => {
+        const ry = topPad + i * rowH + rowH * 0.5;
+        const p0 = { x: leftX + boxW, y: ry };
+        const p1 = { x: leftX + boxW + (inTarget.x - (leftX + boxW)) * 0.45, y: ry };
+        const p2 = { x: inTarget.x - 24, y: cy + (ry - cy) * 0.32 };
+
+        ctx.strokeStyle = 'rgba(56, 189, 248, 0.30)';
+        ctx.lineWidth = 1.15;
+        ctx.beginPath();
+        ctx.moveTo(p0.x, p0.y);
+        ctx.bezierCurveTo(p1.x, p1.y, p2.x, p2.y, inTarget.x, inTarget.y);
+        ctx.stroke();
+
+        const dot = evalBez(p0, p1, p2, inTarget, (now * 0.0009 + i * 0.19) % 1);
+        ctx.fillStyle = f.color;
+        ctx.beginPath();
+        ctx.arc(dot.x, dot.y, 2.7, 0, Math.PI * 2);
+        ctx.fill();
+
+        ctx.fillStyle = 'rgba(6, 14, 34, 0.88)';
+        ctx.strokeStyle = f.color;
+        ctx.lineWidth = 1;
+        ctx.beginPath();
+        ctx.roundRect ? ctx.roundRect(leftX, ry - 9, boxW, 18, 4) : ctx.rect(leftX, ry - 9, boxW, 18);
+        ctx.fill();
+        ctx.stroke();
+
+        ctx.fillStyle = '#e2e8f0';
+        ctx.font = `700 ${W < 440 ? 7.5 : 8.5}px ui-monospace, Menlo, monospace`;
+        ctx.textBaseline = 'middle';
+        ctx.fillText(f.label, leftX + 6, ry + 0.5);
+      });
+
+      // Right Output Cables -> Kho Mau Sync Nodes
+      const outW = W < 440 ? 78 : 98;
+      const rightX = W - outW - 10;
+      const outRowH = (H - 82) / SYNC_OUTPUTS.length;
+      const outOrigin = { x: cx + R * 0.35, y: cy };
+
+      SYNC_OUTPUTS.forEach((o, i) => {
+        const ry = topPad + 4 + i * outRowH + outRowH * 0.5;
+        const p0 = outOrigin;
+        const p1 = { x: outOrigin.x + 28, y: cy + (ry - cy) * 0.34 };
+        const p2 = { x: rightX - 28, y: ry };
+        const p3 = { x: rightX, y: ry };
+
+        ctx.strokeStyle = o.color;
+        ctx.globalAlpha = 0.52;
+        ctx.lineWidth = 1.3;
+        ctx.beginPath();
+        ctx.moveTo(p0.x, p0.y);
+        ctx.bezierCurveTo(p1.x, p1.y, p2.x, p2.y, p3.x, p3.y);
+        ctx.stroke();
+        ctx.globalAlpha = 1;
+
+        const pkt = evalBez(p0, p1, p2, p3, (now * 0.0011 + i * 0.24) % 1);
+        ctx.fillStyle = o.color;
+        ctx.beginPath();
+        ctx.arc(pkt.x, pkt.y, 2.8, 0, Math.PI * 2);
+        ctx.fill();
+
+        ctx.fillStyle = 'rgba(6, 14, 34, 0.9)';
+        ctx.strokeStyle = o.color;
+        ctx.lineWidth = 1;
+        ctx.beginPath();
+        ctx.roundRect ? ctx.roundRect(rightX, ry - 11, outW, 22, 4) : ctx.rect(rightX, ry - 11, outW, 22);
+        ctx.fill();
+        ctx.stroke();
+
+        ctx.fillStyle = '#94a3b8';
+        ctx.font = '700 7.5px ui-monospace, Menlo, monospace';
+        ctx.fillText(o.label, rightX + 6, ry - 4);
+        ctx.fillStyle = o.color;
+        ctx.font = '800 8.5px ui-monospace, Menlo, monospace';
+        ctx.fillText(o.val(), rightX + 6, ry + 5.5);
+      });
+
+      // Glowing Big 3D Neural Torus Wireframe
+      const glow = ctx.createRadialGradient(cx, cy, r * 0.2, cx, cy, R * 1.55);
+      glow.addColorStop(0, 'rgba(0, 229, 255, 0.24)');
+      glow.addColorStop(0.55, 'rgba(168, 85, 247, 0.14)');
+      glow.addColorStop(1, 'rgba(0, 0, 0, 0)');
+      ctx.fillStyle = glow;
+      ctx.beginPath();
+      ctx.arc(cx, cy, R * 1.55, 0, Math.PI * 2);
+      ctx.fill();
+
+      for (let i = 0; i < 24; i++) {
+        const u = (i / 24) * Math.PI * 2;
+        ctx.beginPath();
+        for (let j = 0; j <= 16; j++) {
+          const p = xform(u, (j / 16) * Math.PI * 2);
+          if (j === 0) ctx.moveTo(p.x, p.y);
+          else ctx.lineTo(p.x, p.y);
+        }
+        ctx.strokeStyle = i % 3 === 0 ? 'rgba(0, 229, 255, 0.58)' : 'rgba(56, 189, 248, 0.28)';
+        ctx.lineWidth = 1.05;
+        ctx.stroke();
+      }
+      for (let j = 0; j < 12; j++) {
+        const v = (j / 12) * Math.PI * 2;
+        ctx.beginPath();
+        for (let i = 0; i <= 24; i++) {
+          const p = xform((i / 24) * Math.PI * 2, v);
+          if (i === 0) ctx.moveTo(p.x, p.y);
+          else ctx.lineTo(p.x, p.y);
+        }
+        ctx.strokeStyle = j % 2 === 0 ? 'rgba(168, 85, 247, 0.44)' : 'rgba(56, 189, 248, 0.24)';
+        ctx.lineWidth = 0.85;
+        ctx.stroke();
+      }
+
+      // Neural core label inside aperture
+      ctx.fillStyle = '#e0f2fe';
+      ctx.font = '800 9.5px ui-monospace, Menlo, monospace';
+      ctx.textAlign = 'center';
+      ctx.fillText('AI BRAIN CORE', cx, cy - 3);
+      ctx.fillStyle = '#facc15';
+      ctx.font = '700 8px ui-monospace, Menlo, monospace';
+      ctx.fillText('SYNCING...', cx, cy + 9);
+      ctx.textAlign = 'left';
+
+      ctx.restore();
+    }
+
+    requestAnimationFrame(frame);
+  }
+
   function initNeuralTorusRenderer() {
     const canvas = $('brainTorusCanvas');
     if (!canvas || canvas.dataset.init === '1') return;
@@ -2894,7 +3219,7 @@
     if (!ctx) return;
 
     const INPUT_FEEDS = [
-      { key: 'TREND', label: 'TREND', color: '#facc15', phase: 'planning' },
+      { key: 'KHO MẪU', label: 'KHO MẪU', color: '#facc15', phase: 'planning' },
       { key: 'VISION', label: 'VISION', color: '#38bdf8', phase: 'vision' },
       { key: 'AUDIO', label: 'AUDIO', color: '#34d399', phase: 'voiceover' },
       { key: 'B-ROLL', label: 'B-ROLL', color: '#a855f7', phase: 'cutting' },
@@ -2904,12 +3229,12 @@
 
     const OUTPUT_NODES = [
       { label: 'PRO SCORE', color: '#00e5ff', getVal: () => (state.brain.lastPlan?.proScoreAfter ? `${state.brain.lastPlan.proScoreAfter}/10` : 'LIVE') },
-      { label: 'B-ROLL / CUT', color: '#facc15', getVal: () => (state.brain.lastPlan?.storyboard?.brollBeats ? `${state.brain.lastPlan.storyboard.brollBeats.length} BEAT` : 'AUTO') },
-      { label: 'VOICE / SFX', color: '#a855f7', getVal: () => (state.brain.lastPlan?.storyboard?.sfxCues ? `${state.brain.lastPlan.storyboard.sfxCues.length} HIT` : 'SYNC') },
+      { label: 'KHO MẪU', color: '#facc15', getVal: () => (state.brain.selectedTemplate ? 'SYNCED' : `${VIDEO_TEMPLATES.length} MẪU`) },
+      { label: 'B-ROLL/SFX', color: '#a855f7', getVal: () => (state.brain.lastPlan?.storyboard?.brollBeats ? `${state.brain.lastPlan.storyboard.brollBeats.length} CUT` : 'AUTO') },
       { label: 'MP4 STREAM', color: '#34d399', getVal: () => (state.brain.livePct ? `${state.brain.livePct}%` : (state.brain.lastResult ? 'DONE' : 'READY')) }
     ];
 
-    const SWARM_PTS = Array.from({ length: 110 }, (_, i) => ({
+    const SWARM_PTS = Array.from({ length: 120 }, (_, i) => ({
       u: (i * 2.39996) % (Math.PI * 2),
       v: (i * 1.61803) % (Math.PI * 2),
       speed: 0.4 + ((i * 17) % 10) * 0.08,
@@ -2965,8 +3290,8 @@
 
       const isThinking = TORUS_CTX.thinking;
       const isBurst = now < TORUS_CTX.burstUntil;
-      const spinMult = isBurst ? 3.2 : isThinking ? 2.1 : 0.72;
-      angle += dt * 0.9 * spinMult;
+      const spinMult = isBurst ? 3.5 : isThinking ? 2.4 : 1.35;
+      angle += dt * 0.95 * spinMult;
 
       ctx.save();
       ctx.scale(dpr, dpr);
@@ -2975,11 +3300,11 @@
       ctx.clearRect(0, 0, W, H);
 
       const compact = W < 440;
-      const cx = compact ? W * 0.48 : W * 0.47;
-      const cy = H * 0.55;
-      const R = Math.min(W * (compact ? 0.14 : 0.125), H * 0.25);
-      const r = R * 0.48;
-      const fov = 320;
+      const cx = compact ? W * 0.49 : W * 0.48;
+      const cy = H * 0.54;
+      const R = Math.min(W * (compact ? 0.18 : 0.185), H * 0.34);
+      const r = R * 0.49;
+      const fov = 340;
 
       const rotY = angle * 0.75;
       const rotX = 0.48 + Math.sin(angle * 0.5) * 0.12;
@@ -3270,6 +3595,23 @@
     $('brSubjectText').textContent = plan.detectedSubject || '';
     $('brConfidenceBadge').textContent = `${plan.confidence || 90}% Tin cậy`;
     $('brRatioReason').textContent = `Khuyến nghị ${plan.recommendedRatio} — ${plan.ratioReason || ''}`;
+    if ($('brainRatioHint')) {
+      $('brainRatioHint').textContent = `AI khuyên ${plan.recommendedRatio || '9:16'}`;
+    }
+
+    // Push live AI music & transition recommendations into Module 3 (Quyền quyết định của bạn)
+    if ($('brainBgmAdvice')) {
+      const hasNeed = plan.needsBgm !== false;
+      $('brainBgmAdvice').classList.toggle('warn', !hasNeed);
+      $('brainBgmAdvice').textContent = hasNeed
+        ? `🎵 Khuyến nghị AI: Bật "${plan.bgmMood || 'acoustic_warm.mp3'}" — ${plan.bgmReason || 'Nhạc nhẹ tự giảm âm khi nói.'}`
+        : `🔇 Khuyến nghị AI: Tắt nhạc nền — ${plan.bgmReason || 'Video đã có âm thanh/nhạc gốc đầy đủ, tránh đè nhịp.'}`;
+    }
+    if ($('brainTransAdvice')) {
+      const moodMap = { gentle: '🌸 Nhẹ nhàng', balanced: '🎬 Cân bằng', dynamic: '⚡ Mạnh mẽ' };
+      const moodLabel = moodMap[plan.recommendedTransitionMood || 'balanced'] || '🎬 Cân bằng';
+      $('brainTransAdvice').textContent = `🔀 Khuyến nghị AI: ${moodLabel} (${plan.transitionStyle || 'zoom'}) — ${plan.transitionAdvice || 'Chuyển cảnh mượt đúng ngữ cảnh.'}`;
+    }
 
     // Simplicity Audit
     if ($('brSimplicityAudit')) {
@@ -3297,9 +3639,10 @@
       $('brValMotionGfx').textContent = `${plan.titleAnim || 'pop_bounce'}${stk}`;
     }
     if ($('brEffectReasoning')) {
-      $('brEffectReasoning').textContent = plan.effectReasoning
+      const brNote = plan.brollReason ? ` • B-Roll: ${plan.brollReason}` : '';
+      $('brEffectReasoning').textContent = (plan.effectReasoning
         ? `💡 Lý do AI chọn combo: ${plan.effectReasoning}`
-        : '';
+        : '') + brNote;
     }
 
     // Storyboard Breakdown
@@ -3312,13 +3655,14 @@
     if ($('brStoryboardWrap') && $('brStoryboardList')) {
       const items = [];
       brollBeats.forEach((b) => {
-        const modeLbl = b.layout === 'pip_corner' ? '🪟 PiP Góc Màn Hình' : '🎞️ B-Roll Toàn Màn Hình';
+        const modeLbl = b.layout === 'pip_corner' ? '🪟 PiP Góc Màn Hình' : '🎞️ B-Roll Minh Họa';
         const bStart = Number(b.startSec) || 0;
         const bEnd = b.endSec ? Number(b.endSec) : bStart + (Number(b.durationSec) || 2.2);
+        const reasonTag = b.syncReason ? ` (${b.syncReason})` : '';
         items.push({
           t: bStart,
           cls: '',
-          text: `${modeLbl}: ${b.topic || b.prompt || b.imagePrompt || 'Cảnh minh họa AI'}`,
+          text: `${modeLbl}: ${b.topic || b.prompt || b.imagePrompt || 'Cảnh minh họa AI'}${reasonTag}`,
           time: `${bStart.toFixed(1)}s–${bEnd.toFixed(1)}s`
         });
       });
@@ -3396,7 +3740,7 @@
       `Scene FX: ${plan.videoEffect || 'none'}`,
       `Color: ${plan.effectPreset}`,
       `Tốc độ: ${plan.speed}x`,
-      plan.bgmMood ? `Nhạc nền: ${plan.bgmMood}` : 'Nhạc gốc'
+      plan.needsBgm === false ? 'Nhạc nền: Giữ nguyên gốc' : (plan.bgmMood ? `Nhạc nền: ${plan.bgmMood}` : 'Nhạc gốc')
     ];
     $('brSpecsRow').innerHTML = chips.map((c) => `<span class="badge badge-blue">${escapeHtml(c)}</span>`).join('');
   }
@@ -3597,11 +3941,32 @@
     try {
       const directorMode = $('brainDirectorMode')?.value || state.brain.directorMode || 'auto';
       const brollNames = getSelectedBrainBrollNames();
+      const selTpl = state.brain.selectedTemplate;
       const startRes = await api('/api/brain/autopilot', {
         method: 'POST',
         body: JSON.stringify({
           inputName: target,
           ratioMode: state.brain.ratioMode || 'auto',
+          bgmDecision: $('brainBgmSelect')?.value || state.brain.bgmDecision || 'auto',
+          transitionMood: state.brain.transitionMood || 'auto',
+          transitionStyleOverride: $('brainTransitionOverride')?.value || state.brain.transitionStyleOverride || 'auto',
+          templateOverride: selTpl
+            ? {
+                id: selTpl.id,
+                title: selTpl.title,
+                effectPreset: selTpl.effectPreset,
+                transitionStyle: selTpl.transitionStyle,
+                secondaryTransition: selTpl.secondaryTransition,
+                videoEffect: selTpl.videoEffect,
+                subTheme: selTpl.subTheme,
+                titleAnim: selTpl.titleAnim,
+                stickerBadge: selTpl.stickerBadge,
+                hookText: selTpl.hookText,
+                watermarkText: selTpl.watermarkText,
+                speed: selTpl.speed,
+                logoEndCard: selTpl.logoEndCard
+              }
+            : null,
           voiceoverMode: $('brainVoiceoverMode')?.value || state.brain.voiceoverMode || 'auto',
           voiceoverScript: $('brVoiceoverScriptInput')?.value.trim() || '',
           fastPreset: $('brainFastPreset')?.checked !== false,
@@ -3688,12 +4053,15 @@
       state.brain.running = false;
       $('btnBrainMeasureOnly').disabled = false;
       $('btnBrainExecute').disabled = false;
+      if ($('btnBrainProceed')) $('btnBrainProceed').disabled = false;
     }
   }
 
   // ==================== BOOTSTRAP ====================
   applyTheme(state.theme);
   initNeuralCanvas();
+  renderHomeSyncedTemplates();
+  initHeroBrainRenderer();
   renderWaveform(15, []);
   bindEvents();
   checkSessionAndLoad();

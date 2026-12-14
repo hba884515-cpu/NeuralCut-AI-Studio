@@ -482,6 +482,11 @@ body:not(.auth-locked) .auth-gate {
   padding: 22px 24px 42px;
 }
 
+.main-content.is-infinite-brain {
+  max-width: none;
+  padding: 18px 18px 42px;
+}
+
 .view-section {
   display: none;
   animation: viewFade 0.26s ease;
@@ -669,10 +674,129 @@ body:not(.auth-locked) .auth-gate {
 }
 
 .hero-showcase {
-  padding: 22px;
+  padding: 20px;
   display: flex;
   flex-direction: column;
   gap: 14px;
+}
+
+.hero-brain-hud {
+  position: relative;
+  width: 100%;
+  height: 310px;
+  border-radius: 14px;
+  background:
+    linear-gradient(rgba(56, 189, 248, 0.045) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(56, 189, 248, 0.045) 1px, transparent 1px),
+    radial-gradient(circle at 50% 50%, rgba(14, 165, 233, 0.22), rgba(2, 5, 16, 0.98) 74%);
+  background-size: 24px 24px, 24px 24px, 100% 100%;
+  border: 1px solid rgba(0, 229, 255, 0.38);
+  box-shadow: inset 0 0 42px rgba(0, 229, 255, 0.16), 0 0 28px rgba(14, 165, 233, 0.18);
+  overflow: hidden;
+}
+
+.hero-brain-canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+.hero-brain-overlay-pill {
+  position: absolute;
+  bottom: 10px;
+  left: 12px;
+  right: 12px;
+  padding: 7px 12px;
+  border-radius: 9px;
+  background: rgba(2, 6, 23, 0.84);
+  border: 1px solid rgba(56, 189, 248, 0.35);
+  color: #e0f2fe;
+  font-size: 12px;
+  font-weight: 600;
+  text-align: center;
+  backdrop-filter: blur(8px);
+}
+
+.hero-synced-wrap {
+  background: rgba(4, 10, 26, 0.72);
+  border: 1px solid rgba(56, 189, 248, 0.22);
+  border-radius: 12px;
+  padding: 10px 12px;
+}
+
+.hero-synced-list {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.hero-sync-card {
+  position: relative;
+  height: 76px;
+  border-radius: 10px;
+  overflow: hidden;
+  border: 1px solid rgba(56, 189, 248, 0.3);
+  background: #02050d;
+  cursor: pointer;
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  padding: 7px 8px;
+  text-align: left;
+  transition: transform 0.2s ease, border-color 0.2s ease;
+}
+
+.hero-sync-card:hover {
+  transform: translateY(-2px);
+  border-color: #facc15;
+}
+
+.hero-sync-card img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  opacity: 0.62;
+  transition: transform 0.4s ease;
+}
+
+.hero-sync-card:hover img {
+  transform: scale(1.08);
+}
+
+.hero-sync-card .sync-scrim {
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(180deg, rgba(2,5,13,0.2), rgba(2,5,13,0.92));
+}
+
+.hero-sync-card strong,
+.hero-sync-card span {
+  position: relative;
+  z-index: 2;
+}
+
+.hero-sync-card strong {
+  font-size: 11px;
+  color: #fff;
+  line-height: 1.2;
+  display: -webkit-box;
+  -webkit-line-clamp: 1;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+.hero-sync-card span {
+  font-size: 9.5px;
+  color: #facc15;
+  font-weight: 700;
+}
+
+@media (max-width: 680px) {
+  .hero-synced-list {
+    grid-template-columns: 1fr;
+  }
 }
 
 .mock-studio-screen {
@@ -2086,6 +2210,29 @@ body:not(.auth-locked) .auth-gate {
 }
 
 /* ==================== 9. AI BRAIN AUTOPILOT VIEW (FREEFORM 3D HUD) ==================== */
+.brain-infinite-viewport {
+  width: 100%;
+  overflow: auto;
+  border-radius: 14px;
+  scrollbar-width: thin;
+}
+
+.brain-ai-advice {
+  font-size: 11.5px;
+  line-height: 1.45;
+  padding: 7px 10px;
+  border-radius: 8px;
+  background: rgba(14, 165, 233, 0.10);
+  border: 1px solid rgba(56, 189, 248, 0.28);
+  color: #bae6fd;
+}
+
+.brain-ai-advice.warn {
+  background: rgba(245, 158, 11, 0.12);
+  border-color: rgba(251, 191, 36, 0.35);
+  color: #fde68a;
+}
+
 .brain-board {
   position: relative;
   display: grid;
@@ -2104,10 +2251,16 @@ body:not(.auth-locked) .auth-gate {
 
 .brain-board.layout-free {
   display: block;
-  min-height: 980px;
-  border-radius: 12px;
-  border: 1px dashed rgba(56, 189, 248, 0.16);
-  background: rgba(2, 6, 18, 0.28);
+  min-width: 100%;
+  min-height: 1200px;
+  border-radius: 14px;
+  border: 1px dashed rgba(56, 189, 248, 0.24);
+  background-color: rgba(2, 6, 18, 0.42);
+  background-image:
+    radial-gradient(rgba(56, 189, 248, 0.14) 1px, transparent 1px),
+    linear-gradient(to right, rgba(56, 189, 248, 0.03) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(56, 189, 248, 0.03) 1px, transparent 1px);
+  background-size: 28px 28px, 140px 140px, 140px 140px;
 }
 
 .brain-board.layout-free .brain-module {
@@ -2369,7 +2522,7 @@ body:not(.auth-locked) .auth-gate {
 .brain-torus-hud {
   position: relative;
   width: 100%;
-  height: 256px;
+  height: 350px;
   border-radius: 12px;
   background:
     linear-gradient(rgba(56, 189, 248, 0.04) 1px, transparent 1px),

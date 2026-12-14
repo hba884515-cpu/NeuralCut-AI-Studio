@@ -248,7 +248,7 @@ async function prepareSyncedClip({
 
   if (isUntouched) {
     onProgress('⚡ Giữ nguyên clip gốc sạch — bỏ qua bước render trung gian để tăng tốc!', { pct: 34, etaSec: null });
-    return { clipPath: inputPath, clipProbe: probe, silenceInfo };
+    return { clipPath: inputPath, clipProbe: probe, silenceInfo, keepSegments, segSpeeds, isRemapped: false };
   }
 
   const segDurs = keepSegments.map((s, idx) => (s.end - s.start) / segSpeeds[idx]);
@@ -340,7 +340,29 @@ async function prepareSyncedClip({
     onProgressMeta: (m) => onProgress(null, m)
   });
   const clipProbe = await probeVideo(prepPath);
-  return { clipPath: prepPath, clipProbe, silenceInfo };
+  return { clipPath: prepPath, clipProbe, silenceInfo, keepSegments, segSpeeds, isRemapped: true };
+}
+
+/**
+ * Maps an original video timestamp (seconds) onto the synced post-silence-cut timeline so B-Roll, subtitles & SFX stay locked.
+ */
+function remapTimestamp(origSec, keepSegments = [], segSpeeds = [], fallbackMax = 120) {
+  const t = Math.max(0, Number(origSec) || 0);
+  if (!Array.isArray(keepSegments) || keepSegments.length === 0) return t;
+  let syncedAcc = 0;
+  for (let i = 0; i < keepSegments.length; i++) {
+    const seg = keepSegments[i];
+    const sp = Number(segSpeeds[i]) || 1.0;
+    const segLenSynced = (seg.end - seg.start) / sp;
+    if (t <= seg.start) {
+      return +Math.min(fallbackMax, syncedAcc).toFixed(3);
+    }
+    if (t <= seg.end) {
+      return +Math.min(fallbackMax, syncedAcc + (t - seg.start) / sp).toFixed(3);
+    }
+    syncedAcc += segLenSynced;
+  }
+  return +Math.min(fallbackMax, syncedAcc).toFixed(3);
 }
 
 function buildColorGradingChain(effectPreset, baseContrast, baseBright, baseSat, vignette) {
@@ -614,7 +636,7 @@ async function runAutoEditJob(options = {}, onProgress = () => {}) {
 
   // Stage 1: Cut silence & trim (skip Stage 1 xfade split if Director timeline handles multi-scene B-Roll cuts!)
   const prepPath = path.resolve(workDir, 'prep_clip.mp4');
-  const { clipPath, clipProbe, silenceInfo } = await prepareSyncedClip({
+  const { clipPath, clipProbe, silenceInfo, keepSegments, segSpeeds, isRemapped } = await prepareSyncedClip({
     inputPath,
     prepPath,
     probe: origProbe,
@@ -632,6 +654,37 @@ async function runAutoEditJob(options = {}, onProgress = () => {}) {
     onProgress
   });
 
+  const maxClipDur = Math.max(1.5, Number(clipProbe.durationSec) || 6);
+  const remapTs = (t) => (isRemapped ? remapTimestamp(t, keepSegments, segSpeeds, maxClipDur) : Math.min(maxClipDur, Math.max(0, Number(t) || 0)));
+
+  let activeStoryboard = storyboard ? JSON.parse(JSON.stringify(storyboard)) : null;
+  if (hasDirectorPlan && activeStoryboard && isRemapped) {
+    if (Array.isArray(activeStoryboard.brollBeats)) {
+      activeStoryboard.brollBeats = activeStoryboard.brollBeats
+        .map((b) => {
+          const st = remapTs(b.startSec);
+          const en = remapTs((Number(b.startSec) || 0) + (Number(b.durationSec) || 2.0));
+          return { ...b, startSec: st, durationSec: +Math.max(1.2, en - st).toFixed(2) };
+        })
+        .filter((b) => b.startSec < maxClipDur - 1.0);
+    }
+    if (Array.isArray(activeStoryboard.punchInBeats)) {
+      activeStoryboard.punchInBeats = activeStoryboard.punchInBeats
+        .map((p) => ({ ...p, startSec: remapTs(p.startSec), endSec: remapTs(p.endSec) }))
+        .filter((p) => p.endSec - p.startSec >= 0.9);
+    }
+    if (Array.isArray(activeStoryboard.keywordCallouts)) {
+      activeStoryboard.keywordCallouts = activeStoryboard.keywordCallouts
+        .map((c) => ({ ...c, startSec: remapTs(c.startSec), endSec: remapTs(c.endSec) }))
+        .filter((c) => c.endSec - c.startSec >= 0.7);
+    }
+    if (Array.isArray(activeStoryboard.sfxCues)) {
+      activeStoryboard.sfxCues = activeStoryboard.sfxCues
+        .map((q) => ({ ...q, timeSec: remapTs(q.timeSec) }))
+        .filter((q) => q.timeSec >= 0 && q.timeSec < maxClipDur - 0.1);
+    }
+  }
+
   // Stage 2: Subtitles & Motion Graphics
   let segments = [];
   let generatedHook = '';
@@ -639,7 +692,11 @@ async function runAutoEditJob(options = {}, onProgress = () => {}) {
   let aiWarning = '';
 
   if (Array.isArray(subSegmentsOverride) && subSegmentsOverride.length > 0) {
-    segments = subSegmentsOverride;
+    segments = isRemapped
+      ? subSegmentsOverride
+          .map((s) => ({ ...s, startSec: remapTs(s.startSec), endSec: remapTs(s.endSec) }))
+          .filter((s) => s.endSec > s.startSec + 0.15)
+      : subSegmentsOverride;
   } else if (manualSubtitlesText && manualSubtitlesText.trim()) {
     onProgress('Đang căn chỉnh mốc thời gian phụ đề từ kịch bản bạn nhập...');
     segments = buildSegmentsFromText(manualSubtitlesText, clipProbe.durationSec);
@@ -673,9 +730,9 @@ async function runAutoEditJob(options = {}, onProgress = () => {}) {
   let logoEndCardPath = '';
   let directorChunks = [];
 
-  if (hasDirectorPlan) {
-    const rawBrolls = enableBroll ? (storyboard.brollBeats || []).slice(0, IS_CLOUD ? 2 : 3) : [];
-    const rawPunches = enablePunchIn ? (storyboard.punchInBeats || []).slice(0, IS_CLOUD ? 3 : 5) : [];
+  if (hasDirectorPlan && activeStoryboard) {
+    const rawBrolls = enableBroll ? (activeStoryboard.brollBeats || []).slice(0, IS_CLOUD ? 2 : 3) : [];
+    const rawPunches = enablePunchIn ? (activeStoryboard.punchInBeats || []).slice(0, IS_CLOUD ? 3 : 5) : [];
     directorChunks = buildDirectorChunks(clipProbe.durationSec, rawBrolls, rawPunches, xfadeDur);
 
     const brollChunks = directorChunks.filter((c) => c.broll);
@@ -693,7 +750,8 @@ async function runAutoEditJob(options = {}, onProgress = () => {}) {
           height: H,
           fps: safeFps,
           ratio,
-          userBrollPaths
+          userBrollPaths,
+          sourceVideoPath: clipPath
         });
         ch.brollClipPath = clipOut;
         brollClips.push(clipOut);
@@ -716,8 +774,8 @@ async function runAutoEditJob(options = {}, onProgress = () => {}) {
 
   // Build ASS subtitles + Video 5 style two-tone Keyword Callouts
   const finalHook = (hookText && hookText.trim()) ? hookText.trim() : generatedHook;
-  const keywordCallouts = hasDirectorPlan && Array.isArray(storyboard.keywordCallouts)
-    ? storyboard.keywordCallouts
+  const keywordCallouts = hasDirectorPlan && activeStoryboard && Array.isArray(activeStoryboard.keywordCallouts)
+    ? activeStoryboard.keywordCallouts
     : [];
 
   const hasAssOverlay = Boolean(
@@ -894,29 +952,58 @@ async function runAutoEditJob(options = {}, onProgress = () => {}) {
     args.push('-stream_loop', '-1', '-i', bgmPath);
   }
 
-  const safeBgmVol = Math.min(0.8, Math.max(0.02, Number(bgmVolume) || 0.16));
+  const safeBgmVol = Math.min(0.8, Math.max(0.02, Number(bgmVolume) || 0.14));
   const safeVoiceVol = Math.min(2.0, Math.max(0.1, Number(voiceVolume) || 1.05));
   const durCap = Math.max(1, clipProbe.durationSec).toFixed(2);
+  const fadeOutSt = Math.max(0.2, Number(durCap) - 0.75).toFixed(2);
 
   const audioLabels = [];
+  const speechBusInputs = [];
   if (clipProbe.hasAudio) {
     const origVol = hasVoiceover ? Math.min(0.45, safeVoiceVol * 0.35) : safeVoiceVol;
-    vFilters.push(`[0:a]volume=${origVol.toFixed(2)},atrim=0:${durCap},asetpts=PTS-STARTPTS[va]`);
+    vFilters.push(`[0:a]aresample=44100,aformat=channel_layouts=stereo,volume=${origVol.toFixed(2)},atrim=0:${durCap},asetpts=PTS-STARTPTS[va]`);
     audioLabels.push('[va]');
+    speechBusInputs.push('[va]');
   }
   if (hasVoiceover) {
-    vFilters.push(`[${voiceoverIdx}:a]volume=1.35,atrim=0:${durCap},asetpts=PTS-STARTPTS[voa]`);
+    vFilters.push(`[${voiceoverIdx}:a]aresample=44100,aformat=channel_layouts=stereo,volume=1.35,atrim=0:${durCap},asetpts=PTS-STARTPTS[voa]`);
     audioLabels.push('[voa]');
+    speechBusInputs.push('[voa]');
   }
   if (hasBgm) {
-    vFilters.push(`[${bgmIdx}:a]volume=${safeBgmVol.toFixed(2)},atrim=0:${durCap},asetpts=PTS-STARTPTS[ma]`);
-    audioLabels.push('[ma]');
+    if (speechBusInputs.length > 0) {
+      if (speechBusInputs.length === 1) {
+        const spTag = speechBusInputs[0].replace(/[\[\]]/g, '');
+        vFilters.pop();
+        const prevRule = speechBusInputs[0] === '[va]'
+          ? `[0:a]aresample=44100,aformat=channel_layouts=stereo,volume=${(hasVoiceover ? Math.min(0.45, safeVoiceVol * 0.35) : safeVoiceVol).toFixed(2)},atrim=0:${durCap},asetpts=PTS-STARTPTS,asplit=2[va][sp_sc]`
+          : `[${voiceoverIdx}:a]aresample=44100,aformat=channel_layouts=stereo,volume=1.35,atrim=0:${durCap},asetpts=PTS-STARTPTS,asplit=2[voa][sp_sc]`;
+        vFilters.push(prevRule);
+        void spTag;
+      } else {
+        vFilters.push(`${speechBusInputs.join('')}amix=inputs=2:duration=longest:normalize=0[sp_tmp]`);
+        // Rebind va & voa into final mix while feeding sp_sc -> instead simpler: split directly from [sp_tmp]
+        // Actually amix consumes [va][voa], so replace audioLabels with [sp_mix] and use [sp_sc] for ducking
+        audioLabels.length = 0;
+        vFilters[vFilters.length - 1] = `${speechBusInputs.join('')}amix=inputs=2:duration=longest:normalize=0,asplit=2[sp_mix][sp_sc]`;
+        audioLabels.push('[sp_mix]');
+      }
+      vFilters.push(
+        `[${bgmIdx}:a]aresample=44100,aformat=channel_layouts=stereo,volume=${safeBgmVol.toFixed(2)},atrim=0:${durCap},asetpts=PTS-STARTPTS,afade=t=in:st=0:d=0.55,afade=t=out:st=${fadeOutSt}:d=0.70[ma_raw]`,
+        `[ma_raw][sp_sc]sidechaincompress=threshold=0.03:ratio=4.5:attack=60:release=400[ma]`
+      );
+      audioLabels.push('[ma]');
+    } else {
+      vFilters.push(`[${bgmIdx}:a]aresample=44100,aformat=channel_layouts=stereo,volume=${safeBgmVol.toFixed(2)},atrim=0:${durCap},asetpts=PTS-STARTPTS,afade=t=in:st=0:d=0.55,afade=t=out:st=${fadeOutSt}:d=0.70[ma]`);
+      audioLabels.push('[ma]');
+    }
   }
 
-  // Mix Synchronized SFX cues via adelay
-  if (enableSfx && hasDirectorPlan && Array.isArray(storyboard.sfxCues) && storyboard.sfxCues.length > 0) {
+  // Mix Synchronized SFX cues via adelay (from remapped activeStoryboard)
+  const cuesSrc = (activeStoryboard && Array.isArray(activeStoryboard.sfxCues)) ? activeStoryboard.sfxCues : [];
+  if (enableSfx && hasDirectorPlan && cuesSrc.length > 0) {
     const sfxMap = await ensureBuiltInSfx(sfxDir);
-    const validCues = storyboard.sfxCues
+    const validCues = cuesSrc
       .filter((c) => c && sfxMap[c.type] && c.timeSec >= 0 && c.timeSec < clipProbe.durationSec - 0.15)
       .slice(0, 7);
 
@@ -929,7 +1016,7 @@ async function runAutoEditJob(options = {}, onProgress = () => {}) {
         const sIdx = nextIdx++;
         args.push('-i', sfxMap[cue.type]);
         const ms = Math.max(0, Math.round(Number(cue.timeSec) * 1000));
-        vFilters.push(`[${sIdx}:a]adelay=${ms}|${ms},volume=0.45[sf${j}]`);
+        vFilters.push(`[${sIdx}:a]aresample=44100,aformat=channel_layouts=stereo,adelay=${ms}|${ms},volume=0.45[sf${j}]`);
         audioLabels.push(`[sf${j}]`);
       });
     }

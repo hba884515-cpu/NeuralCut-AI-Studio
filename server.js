@@ -201,7 +201,7 @@ const server = http.createServer(async (req, res) => {
     return fs.createReadStream(htmlPath).pipe(res);
   }
 
-  if ((pathname === '/styles.css' || pathname === '/app.js') && req.method === 'GET') {
+  if ((pathname === '/styles.css' || pathname === '/app.js') && (req.method === 'GET' || req.method === 'HEAD')) {
     const staticFile = path.join(PUBLIC_DIR, pathname.slice(1));
     if (!fs.existsSync(staticFile)) {
       res.writeHead(404);
@@ -212,10 +212,11 @@ const server = http.createServer(async (req, res) => {
       'Content-Type': cType,
       'Cache-Control': 'no-store, must-revalidate'
     });
+    if (req.method === 'HEAD') return res.end();
     return fs.createReadStream(staticFile).pipe(res);
   }
 
-  if (pathname.startsWith('/assets/') && req.method === 'GET') {
+  if (pathname.startsWith('/assets/') && (req.method === 'GET' || req.method === 'HEAD')) {
     const safeAsset = path.basename(decodeURIComponent(pathname.replace('/assets/', '')));
     const assetPath = path.join(PUBLIC_DIR, 'assets', safeAsset);
     if (!safeAsset || !fs.existsSync(assetPath)) {
@@ -225,6 +226,7 @@ const server = http.createServer(async (req, res) => {
     const ext = path.extname(safeAsset).toLowerCase();
     const mime = ext === '.png' ? 'image/png' : (ext === '.webp' ? 'image/webp' : (ext === '.svg' ? 'image/svg+xml' : 'image/jpeg'));
     res.writeHead(200, { 'Content-Type': mime, 'Cache-Control': 'public, max-age=86400' });
+    if (req.method === 'HEAD') return res.end();
     return fs.createReadStream(assetPath).pipe(res);
   }
 
@@ -623,7 +625,49 @@ const server = http.createServer(async (req, res) => {
           );
         }
 
-        const plan = brainData.plan;
+        const plan = JSON.parse(JSON.stringify(brainData.plan));
+
+        // 1) Apply synced Template from Kho Mau if user selected one
+        const tplOv = body.templateOverride && typeof body.templateOverride === 'object' ? body.templateOverride : null;
+        if (tplOv) {
+          if (tplOv.effectPreset) plan.effectPreset = tplOv.effectPreset;
+          if (tplOv.transitionStyle) plan.transitionStyle = tplOv.transitionStyle;
+          if (tplOv.secondaryTransition) plan.secondaryTransition = tplOv.secondaryTransition;
+          if (tplOv.videoEffect) plan.videoEffect = tplOv.videoEffect;
+          if (tplOv.subTheme) plan.subTheme = tplOv.subTheme;
+          if (tplOv.titleAnim) plan.titleAnim = tplOv.titleAnim;
+          if (tplOv.stickerBadge) plan.stickerBadge = tplOv.stickerBadge;
+          if (tplOv.watermarkText) plan.watermarkText = tplOv.watermarkText;
+          if (tplOv.bgmMood && !plan.hasExistingMusic) plan.bgmMood = tplOv.bgmMood;
+          if (!plan.hasSpeech && tplOv.speed) plan.speed = Number(tplOv.speed);
+          if (tplOv.logoEndCard !== undefined) plan.logoEndCard = Boolean(tplOv.logoEndCard);
+          pushLog(`✨ Áp dụng chuẩn thông số Kho Mẫu: ${tplOv.title || tplOv.id}`, 'planning');
+        }
+
+        // 2) Apply user Transition Mood / Transition Style decision from Module 3
+        const transMood = String(body.transitionMood || 'auto');
+        const transOv = String(body.transitionStyleOverride || 'auto');
+        if (transOv && transOv !== 'auto') {
+          plan.transitionStyle = transOv;
+        } else if (transMood === 'gentle') {
+          plan.transitionStyle = 'fade';
+          plan.secondaryTransition = 'light_leak';
+          plan.videoEffect = 'glow_bloom';
+        } else if (transMood === 'balanced') {
+          plan.transitionStyle = 'zoom';
+          plan.secondaryTransition = 'smoothleft';
+        } else if (transMood === 'dynamic') {
+          plan.transitionStyle = 'whip_pan';
+          plan.secondaryTransition = 'glitch';
+          plan.videoEffect = 'sharpen';
+        }
+        if ((transOv !== 'auto' || transMood !== 'auto') && plan.storyboard && Array.isArray(plan.storyboard.brollBeats)) {
+          plan.storyboard.brollBeats.forEach((b) => {
+            b.transitionIn = plan.transitionStyle;
+            b.transitionOut = plan.secondaryTransition !== 'none' ? plan.secondaryTransition : plan.transitionStyle;
+          });
+        }
+
         const ratioMode = body.ratioMode || 'auto';
         const finalRatio = ratioMode === 'auto' ? (plan.recommendedRatio || '9:16') : ratioMode;
         pushLog(`📐 Khóa tỷ lệ khung hình: ${finalRatio} (${ratioMode === 'auto' ? 'Theo Bộ Não khuyến nghị' : 'Theo lựa chọn của bạn'})`, 'cutting');
@@ -648,10 +692,23 @@ const server = http.createServer(async (req, res) => {
           pushLog('🔊 Giữ nguyên âm thanh gốc & đồng bộ hiệu ứng SFX.', 'effects');
         }
 
-        const bgmFile = body.bgmName ? path.basename(String(body.bgmName)) : (plan.bgmMood || '');
+        // 3) Smart BGM decision (honors explicit 'none', chosen track, or AI's needsBgm audit)
+        const bgmDec = String(body.bgmDecision || 'auto');
+        let bgmFile = '';
+        if (bgmDec === 'none') {
+          bgmFile = '';
+        } else if (bgmDec !== 'auto') {
+          bgmFile = path.basename(bgmDec);
+        } else if (body.bgmName) {
+          bgmFile = path.basename(String(body.bgmName));
+        } else if (plan.needsBgm !== false) {
+          bgmFile = plan.bgmMood || '';
+        }
         const bgmPath = bgmFile && fs.existsSync(path.join(BGM_DIR, bgmFile)) ? path.join(BGM_DIR, bgmFile) : '';
         if (bgmPath) {
-          pushLog(`🎵 Tự động phối nhạc nền: ${bgmFile}`, 'effects');
+          pushLog(`🎵 Nhạc nền tự động (Ducking dưới giọng nói): ${bgmFile}`, 'effects');
+        } else {
+          pushLog('🔇 Giữ âm thanh sạch nguyên bản (Không chèn thêm nhạc nền để tránh lệch nhịp).', 'effects');
         }
 
         const resData = await runAutoEditJob({
@@ -669,7 +726,7 @@ const server = http.createServer(async (req, res) => {
           motionStyle: plan.motionStyle || 'pulse_zoom',
           backdropTheme: plan.backdropTheme || 'cyber_neon',
           vignette: plan.videoEffect === 'vignette',
-          speed: Number(plan.speed) || 1.05,
+          speed: plan.hasSpeech ? 1.0 : (Number(plan.speed) || 1.05),
           colorBoost: true,
           effectPreset: plan.effectPreset || 'commercial',
           autoSubtitles: voiceSegments.length > 0 || Boolean(plan.hasSpeech),
@@ -678,15 +735,15 @@ const server = http.createServer(async (req, res) => {
           subtitlePosition: 'bottom',
           titleAnim: plan.titleAnim || 'pop_bounce',
           stickerBadge: plan.stickerBadge || 'none',
-          hookText: String(body.hookText || plan.hookTitle || '').trim(),
-          watermarkText: String(body.watermarkText || '@NeuralCut.AI').trim(),
+          hookText: String(body.hookText || (tplOv && tplOv.hookText) || plan.hookTitle || '').trim(),
+          watermarkText: String(body.watermarkText || (tplOv && tplOv.watermarkText) || plan.watermarkText || '@NeuralCut.AI').trim(),
           bgmPath,
-          bgmVolume: shouldAddVoiceover ? 0.14 : 0.22,
+          bgmVolume: shouldAddVoiceover || plan.hasSpeech ? 0.13 : 0.22,
           voiceVolume: 1.15,
           voiceoverPath,
           storyboard: plan.storyboard || null,
           enableDirector: body.enableDirector !== false,
-          enableBroll: body.enableBroll !== false,
+          enableBroll: body.enableBroll !== false && (plan.needsBroll !== false || body.enableBroll === true),
           enablePunchIn: body.enablePunchIn !== false,
           enableSfx: body.enableSfx !== false,
           enableLogoEndCard: body.enableLogoEndCard !== undefined ? Boolean(body.enableLogoEndCard) : Boolean(plan.logoEndCard),
