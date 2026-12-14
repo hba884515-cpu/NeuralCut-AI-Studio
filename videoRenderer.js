@@ -592,8 +592,8 @@ async function runAutoEditJob(options = {}, onProgress = () => {}) {
 
     const brollChunks = directorChunks.filter((c) => c.broll);
     if (brollChunks.length > 0) {
-      onProgress(`🎬 Đang tạo & dựng ${brollChunks.length} cảnh minh họa B-Roll tự động...`);
       for (let i = 0; i < brollChunks.length; i++) {
+        onProgress(`🎬 Đang tạo & dựng B-Roll ${i + 1}/${brollChunks.length}: ${brollChunks[i].broll.topic || 'minh họa'}...`);
         const ch = brollChunks[i];
         const bDurWithTail = +(ch.end - ch.start + xfadeDur + 0.2).toFixed(2);
         const clipOut = await buildBrollClipSegment({
@@ -612,6 +612,7 @@ async function runAutoEditJob(options = {}, onProgress = () => {}) {
     }
 
     if (enableLogoEndCard) {
+      onProgress('🏷️ Đang tạo Brand Logo Flash End-Card...');
       const fontsDir = path.join(__dirname, 'fonts');
       logoEndCardPath = await buildLogoEndCard({
         brandText: watermarkText || 'NEURALCUT AI',
@@ -680,15 +681,15 @@ async function runAutoEditJob(options = {}, onProgress = () => {}) {
 
   // Build base [vbase] from [0:v]
   if (ratio === 'keep') {
-    vFilters.push(`[0:v]scale=${W}:${H}:flags=fast_bilinear${colorFilter}${motionFilter},fps=${safeFps},format=yuv420p[vbase]`);
+    vFilters.push(`[0:v]scale=${W}:${H}:flags=fast_bilinear${colorFilter}${motionFilter},fps=${safeFps},setsar=1,format=yuv420p[vbase]`);
   } else if (frameStyle === 'crop_fill') {
-    vFilters.push(`[0:v]scale=${W}:${H}:force_original_aspect_ratio=increase:flags=fast_bilinear,crop=${W}:${H}${colorFilter}${motionFilter},fps=${safeFps},format=yuv420p[vbase]`);
+    vFilters.push(`[0:v]scale=${W}:${H}:force_original_aspect_ratio=increase:flags=fast_bilinear,crop=${W}:${H}${colorFilter}${motionFilter},fps=${safeFps},setsar=1,format=yuv420p[vbase]`);
   } else {
     vFilters.push(
       `[0:v]split=2[bgsrc][fgsrc]`,
       `[bgsrc]scale=${bgW}:${bgH}:force_original_aspect_ratio=increase:flags=fast_bilinear,crop=${bgW}:${bgH},boxblur=3:1,${bgThemeFilter},scale=${W}:${H}:flags=fast_bilinear[bg]`,
       `[fgsrc]scale=${W}:${H}:force_original_aspect_ratio=decrease:flags=fast_bilinear${colorFilter}[fg]`,
-      `[bg][fg]overlay=(W-w)/2:(H-h)/2${motionFilter},fps=${safeFps},format=yuv420p[vbase]`
+      `[bg][fg]overlay=(W-w)/2:(H-h)/2${motionFilter},fps=${safeFps},setsar=1,format=yuv420p[vbase]`
     );
   }
 
@@ -726,18 +727,18 @@ async function runAutoEditJob(options = {}, onProgress = () => {}) {
       if (ch.kind === 'main_wide') {
         vFilters.push(`[ms${i}]trim=start=${ch.start}:end=${tailEnd},setpts=PTS-STARTPTS[seg${i}]`);
       } else if (ch.kind === 'main_punch') {
-        vFilters.push(`[ms${i}]trim=start=${ch.start}:end=${tailEnd},setpts=PTS-STARTPTS,crop=${punchW}:${punchH}:(iw-ow)/2:(ih-oh)/2,scale=${W}:${H}:flags=fast_bilinear[seg${i}]`);
+        vFilters.push(`[ms${i}]trim=start=${ch.start}:end=${tailEnd},setpts=PTS-STARTPTS,crop=${punchW}:${punchH}:(iw-ow)/2:(ih-oh)/2,scale=${W}:${H}:flags=fast_bilinear,setsar=1[seg${i}]`);
       } else if (ch.kind === 'broll_full' && ch.brollClipPath) {
         const bIdx = nextIdx++;
         args.push('-i', ch.brollClipPath);
-        vFilters.push(`[${bIdx}:v]trim=0:${segDur},setpts=PTS-STARTPTS,fps=${safeFps},format=yuv420p[seg${i}]`);
+        vFilters.push(`[${bIdx}:v]trim=0:${segDur},setpts=PTS-STARTPTS,fps=${safeFps},setsar=1,format=yuv420p[seg${i}]`);
       } else if (ch.kind === 'broll_pip' && ch.brollClipPath) {
         const bIdx = nextIdx++;
         args.push('-i', ch.brollClipPath);
         vFilters.push(
-          `[${bIdx}:v]trim=0:${segDur},setpts=PTS-STARTPTS,fps=${safeFps},format=yuv420p[brbg${i}]`,
-          `[ms${i}]trim=start=${ch.start}:end=${tailEnd},setpts=PTS-STARTPTS,scale=${pipW}:${pipH}:flags=fast_bilinear,pad=iw+6:ih+6:3:3:#00e5ff[pipfg${i}]`,
-          `[brbg${i}][pipfg${i}]overlay=W-w-16:${pipY}:shortest=1[seg${i}]`
+          `[${bIdx}:v]trim=0:${segDur},setpts=PTS-STARTPTS,fps=${safeFps},setsar=1,format=yuv420p[brbg${i}]`,
+          `[ms${i}]trim=start=${ch.start}:end=${tailEnd},setpts=PTS-STARTPTS,scale=${pipW}:${pipH}:flags=fast_bilinear,pad=iw+6:ih+6:3:3:#00e5ff,setsar=1[pipfg${i}]`,
+          `[brbg${i}][pipfg${i}]overlay=W-w-16:${pipY}:shortest=1,setsar=1[seg${i}]`
         );
       } else {
         vFilters.push(`[ms${i}]trim=start=${ch.start}:end=${tailEnd},setpts=PTS-STARTPTS[seg${i}]`);
@@ -769,7 +770,7 @@ async function runAutoEditJob(options = {}, onProgress = () => {}) {
       if (logoEndCardPath) {
         const lIdx = nextIdx++;
         args.push('-i', logoEndCardPath);
-        vFilters.push(`[${lIdx}:v]fps=${safeFps},format=yuv420p[seglogo]`);
+        vFilters.push(`[${lIdx}:v]fps=${safeFps},setsar=1,format=yuv420p[seglogo]`);
         const logoOffset = Math.max(0.5, +(totalClipDur - xfadeDur).toFixed(3));
         vFilters.push(`[${prevLabel}][seglogo]xfade=transition=fadewhite:duration=${xfadeDur.toFixed(2)}:offset=${logoOffset}[vcolor]`);
       }

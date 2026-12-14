@@ -6,7 +6,14 @@ const { GoogleGenAI } = require('@google/genai');
 const { ffmpegPath, probeVideo } = require('./mediaProbe');
 const { getGeminiApiKey } = require('./envStore');
 
-function runExec(bin, args, cwd, timeoutMs = 45000) {
+const IS_CLOUD = Boolean(
+  process.env.RENDER ||
+  process.env.RENDER_EXTERNAL_URL ||
+  process.env.PORT === '10000'
+);
+let geminiImageQuotaBlocked = false;
+
+function runExec(bin, args, cwd, timeoutMs = 60000) {
   return new Promise((resolve, reject) => {
     execFile(bin, args, { cwd, maxBuffer: 10 * 1024 * 1024, timeout: timeoutMs }, (err, stdout, stderr) => {
       if (err) return reject(new Error(stderr ? stderr.split(/[\r\n]+/).slice(-4).join(' | ') : err.message));
@@ -16,25 +23,30 @@ function runExec(bin, args, cwd, timeoutMs = 45000) {
 }
 
 async function tryGeminiImage(prompt, outPath, ratio = '9:16') {
+  if (geminiImageQuotaBlocked) return false;
   const apiKey = getGeminiApiKey();
   if (!apiKey) return false;
   const ai = new GoogleGenAI({ apiKey, apiVersion: 'v1beta' });
   const aspect = ['9:16', '16:9', '1:1'].includes(ratio) ? ratio : '9:16';
-  for (const model of ['gemini-nano-banana-2.1', 'gemini-3.1-flash-image']) {
-    try {
-      const r = await ai.interactions.create({
-        model,
+  try {
+    const r = await Promise.race([
+      ai.interactions.create({
+        model: 'gemini-3.1-flash-image',
         response_modalities: ['image'],
         generation_config: { image_config: { aspect_ratio: aspect, image_size: '512' } },
         input: `${prompt}, cinematic photography, high contrast, ultra sharp, no text overlay`
-      });
-      const imgOut = (r.outputs || []).find((o) => o.type === 'image' && o.data);
-      if (imgOut && imgOut.data) {
-        fs.writeFileSync(outPath, Buffer.from(imgOut.data, 'base64'));
-        if (fs.statSync(outPath).size > 4000) return true;
-      }
-    } catch (_) {
-      // Fall through to Pollinations or local fallback
+      }),
+      new Promise((_, rej) => setTimeout(() => rej(new Error('GEMINI_IMAGE_TIMEOUT')), 7000))
+    ]);
+    const imgOut = (r.outputs || []).find((o) => o.type === 'image' && o.data);
+    if (imgOut && imgOut.data) {
+      fs.writeFileSync(outPath, Buffer.from(imgOut.data, 'base64'));
+      if (fs.statSync(outPath).size > 4000) return true;
+    }
+  } catch (err) {
+    const msg = String(err && err.message ? err.message : '');
+    if (msg.includes('429') || msg.includes('RESOURCE_EXHAUSTED') || msg.includes('limit: 0')) {
+      geminiImageQuotaBlocked = true;
     }
   }
   return false;
@@ -44,7 +56,7 @@ function tryPollinationsImage(prompt, outPath, width = 540, height = 960) {
   const cleanPrompt = `${prompt}, cinematic lighting, ultra detailed commercial photography, clean composition, no words, no text`;
   const url = `https://image.pollinations.ai/prompt/${encodeURIComponent(cleanPrompt)}?width=${width}&height=${height}&nologo=true&seed=${Math.floor(Math.random() * 99999)}`;
   return new Promise((resolve) => {
-    const req = https.get(url, { headers: { 'User-Agent': 'NeuralCut-Broll/1.0' }, timeout: 18000 }, (res) => {
+    const req = https.get(url, { headers: { 'User-Agent': 'NeuralCut-Broll/1.0' }, timeout: 9000 }, (res) => {
       if (res.statusCode !== 200) {
         res.resume();
         return resolve(false);
@@ -97,6 +109,8 @@ async function buildBrollClipSegment({
 }) {
   const dur = Math.max(1.2, Math.min(5.0, Number(beat.durationSec) || 2.4));
   const outClipPath = path.join(workDir, `broll_seg_${idx}.mp4`);
+  const overW = Math.round((width * 1.12) / 2) * 2;
+  const overH = Math.round((height * 1.12) / 2) * 2;
 
   // Priority 1: Use user-supplied B-Roll asset if available
   let chosenSource = '';
@@ -115,45 +129,55 @@ async function buildBrollClipSegment({
     const prompt = beat.imagePrompt || beat.topic || 'Modern commercial tech studio background';
     let ok = await tryGeminiImage(prompt, imgPath, ratio);
     if (!ok) {
-      ok = await tryPollinationsImage(prompt, imgPath, width, height);
+      ok = await tryPollinationsImage(prompt, imgPath, overW, overH);
     }
     if (!ok) {
-      await generateLocalTechGridImage(imgPath, width, height, idx);
+      await generateLocalTechGridImage(imgPath, overW, overH, idx);
     }
     chosenSource = imgPath;
     isVideoSrc = false;
   }
 
-  // Render smooth fast Ken Burns drift via scale + time-based crop (15x faster than zoompan!)
-  const overW = Math.round((width * 1.12) / 2) * 2;
-  const overH = Math.round((height * 1.12) / 2) * 2;
   const panExprX = idx % 2 === 0
     ? `min(iw-ow\\,(iw-ow)*t/${dur.toFixed(2)})`
     : `max(0\\,(iw-ow)*(1-t/${dur.toFixed(2)}))`;
   const panExprY = `min(ih-oh\\,(ih-oh)*0.5*(t/${dur.toFixed(2)}))`;
+  const threadArgs = IS_CLOUD ? ['-threads', '2'] : [];
 
   if (isVideoSrc) {
     const probe = await probeVideo(chosenSource);
     const speedFactor = probe.durationSec > dur * 1.6 ? 1.4 : 1.0;
-    const vf = `setpts=PTS/${speedFactor},scale=${width}:${height}:force_original_aspect_ratio=increase:flags=fast_bilinear,crop=${width}:${height},fps=${fps},format=yuv420p`;
+    const vf = `setpts=PTS/${speedFactor},scale=${width}:${height}:force_original_aspect_ratio=increase:flags=fast_bilinear,crop=${width}:${height},setsar=1,fps=${fps},format=yuv420p`;
     await runExec(ffmpegPath, [
       '-y', '-hide_banner', '-loglevel', 'error',
       '-stream_loop', '-1', '-i', chosenSource,
       '-t', dur.toFixed(2),
       '-vf', vf,
       '-an',
-      '-c:v', 'libx264', '-preset', 'ultrafast', '-crf', '23', '-pix_fmt', 'yuv420p',
+      ...threadArgs,
+      '-c:v', 'libx264', '-preset', 'ultrafast', '-crf', '24', '-pix_fmt', 'yuv420p',
       outClipPath
     ], workDir, 60000);
   } else {
-    const vf = `scale=${overW}:${overH}:force_original_aspect_ratio=increase:flags=fast_bilinear,crop=${width}:${height}:'${panExprX}':'${panExprY}',eq=contrast=1.08:brightness=-0.03:saturation=1.10,format=yuv420p`;
+    // Pre-scale & color-adjust once (1 frame) so loop encoding only runs fast crop
+    const prepImgPath = path.join(workDir, `broll_prep_${idx}.jpg`);
     await runExec(ffmpegPath, [
       '-y', '-hide_banner', '-loglevel', 'error',
-      '-loop', '1', '-framerate', String(fps), '-i', chosenSource,
+      '-i', chosenSource,
+      '-vf', `scale=${overW}:${overH}:force_original_aspect_ratio=increase:flags=fast_bilinear,crop=${overW}:${overH}:(iw-ow)/2:(ih-oh)/2,eq=contrast=1.08:brightness=-0.03:saturation=1.10`,
+      '-frames:v', '1',
+      prepImgPath
+    ], workDir, 25000);
+
+    const vf = `crop=${width}:${height}:'${panExprX}':'${panExprY}',setsar=1,format=yuv420p`;
+    await runExec(ffmpegPath, [
+      '-y', '-hide_banner', '-loglevel', 'error',
+      '-loop', '1', '-framerate', String(fps), '-i', prepImgPath,
       '-t', dur.toFixed(2),
       '-vf', vf,
       '-an',
-      '-c:v', 'libx264', '-preset', 'ultrafast', '-crf', '23', '-pix_fmt', 'yuv420p',
+      ...threadArgs,
+      '-c:v', 'libx264', '-preset', 'ultrafast', '-crf', '24', '-pix_fmt', 'yuv420p',
       outClipPath
     ], workDir, 45000);
   }
@@ -172,6 +196,7 @@ async function buildLogoEndCard({ brandText = 'NEURALCUT AI', width, height, fps
   const fontName = hasFonts ? 'Be Vietnam Pro' : 'Arial';
   const fSize = Math.round(Math.min(width, height) * 0.085);
   const subSize = Math.round(Math.min(width, height) * 0.035);
+  const threadArgs = IS_CLOUD ? ['-threads', '2'] : [];
 
   const ass = [
     '[Script Info]',
@@ -195,11 +220,12 @@ async function buildLogoEndCard({ brandText = 'NEURALCUT AI', width, height, fps
   await runExec(ffmpegPath, [
     '-y', '-hide_banner', '-loglevel', 'error',
     '-f', 'lavfi', '-i', `color=c=0xf8fafc:s=${width}x${height}:r=${fps}:d=1.3`,
-    '-vf', `ass=logo_endcard.ass${assOpts},format=yuv420p`,
+    '-vf', `ass=logo_endcard.ass${assOpts},setsar=1,format=yuv420p`,
     '-an',
+    ...threadArgs,
     '-c:v', 'libx264', '-preset', 'ultrafast', '-crf', '22', '-pix_fmt', 'yuv420p',
     outPath
-  ], workDir, 30000);
+  ], workDir, 45000);
 
   return outPath;
 }
