@@ -2219,8 +2219,7 @@ body:not(.auth-locked) .auth-gate {
 
 .brain-zoom-stage {
   position: relative;
-  min-width: 100%;
-  overflow: visible;
+  overflow: hidden;
 }
 
 .brain-ai-advice {
@@ -2259,7 +2258,6 @@ body:not(.auth-locked) .auth-gate {
 
 .brain-board.layout-free {
   display: block;
-  min-width: 100%;
   min-height: 1200px;
   border-radius: 14px;
   border: 1px dashed rgba(56, 189, 248, 0.24);
