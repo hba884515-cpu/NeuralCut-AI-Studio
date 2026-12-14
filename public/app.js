@@ -492,6 +492,7 @@
       transitionMood: 'auto',
       transitionStyleOverride: 'auto',
       selectedTemplate: null,
+      zoom: 1.0,
       voiceoverMode: 'auto',
       directorMode: 'auto',
       lastPlan: null,
@@ -692,6 +693,7 @@
     });
     if (view === 'brain') {
       refreshFreeBoardBounds($('brainWorkspaceBoard'));
+      applyBrainZoom(state.brain.zoom || 1.0, false);
     }
     if (view === 'editor') {
       syncEditorControlsFromState();
@@ -2575,15 +2577,42 @@
     };
   }
 
+  function applyBrainZoom(nextZoom, persist = true) {
+    const board = $('brainWorkspaceBoard');
+    const stage = $('brainZoomStage');
+    const z = Math.min(1.75, Math.max(0.4, Number(nextZoom) || 1.0));
+    state.brain.zoom = +z.toFixed(2);
+    if (board) {
+      board.style.transform = `scale(${state.brain.zoom})`;
+    }
+    if (stage && board) {
+      const baseW = Math.max(parseFloat(board.style.minWidth) || board.offsetWidth || 1200, 1200);
+      const baseH = Math.max(parseFloat(board.style.minHeight) || board.offsetHeight || 1200, 900);
+      stage.style.width = `${Math.round(baseW * state.brain.zoom)}px`;
+      stage.style.height = `${Math.round(baseH * state.brain.zoom)}px`;
+    }
+    if ($('btnBrainZoomReset')) {
+      $('btnBrainZoomReset').textContent = `${Math.round(state.brain.zoom * 100)}%`;
+    }
+    if (persist) saveBrainBoardLayout();
+  }
+
   function refreshFreeBoardBounds(board) {
+    const stage = $('brainZoomStage');
     if (!board || !board.classList.contains('layout-free')) {
       if (board) {
         board.style.minHeight = '';
         board.style.minWidth = '';
+        board.style.transform = '';
+      }
+      if (stage) {
+        stage.style.width = '';
+        stage.style.height = '';
       }
       return;
     }
-    let maxRight = Math.max(1280, (board.parentElement?.clientWidth || window.innerWidth) - 20);
+    const vp = $('brainInfiniteViewport');
+    let maxRight = Math.max(1280, (vp?.clientWidth || window.innerWidth) - 20);
     let maxBottom = 1220;
     board.querySelectorAll('.brain-module').forEach((card) => {
       const left = parseFloat(card.style.left) || 0;
@@ -2595,6 +2624,11 @@
     });
     board.style.minWidth = `${maxRight}px`;
     board.style.minHeight = `${maxBottom}px`;
+    if (stage) {
+      const z = state.brain.zoom || 1.0;
+      stage.style.width = `${Math.round(maxRight * z)}px`;
+      stage.style.height = `${Math.round(maxBottom * z)}px`;
+    }
   }
 
   function readFreeCoords(board) {
@@ -2614,6 +2648,13 @@
 
   function clearPanelFreeStyles(board) {
     board.style.minHeight = '';
+    board.style.minWidth = '';
+    board.style.transform = '';
+    const stage = $('brainZoomStage');
+    if (stage) {
+      stage.style.width = '';
+      stage.style.height = '';
+    }
     board.querySelectorAll('.brain-module').forEach((card) => {
       card.style.left = '';
       card.style.top = '';
@@ -2634,7 +2675,7 @@
     let prevFree = null;
     try { prevFree = prevRaw ? JSON.parse(prevRaw).free : null; } catch (_) {}
     const free = mode === 'free' ? readFreeCoords(board) : prevFree;
-    localStorage.setItem('nc_brain_layout_v4', JSON.stringify({ order, wide, mode, free }));
+    localStorage.setItem('nc_brain_layout_v4', JSON.stringify({ order, wide, mode, zoom: state.brain.zoom || 1.0, free }));
   }
 
   function applyBrainBoardLayout(saved) {
@@ -2682,8 +2723,10 @@
         card.style.zIndex = String(Number(c.z) || 2);
       });
       refreshFreeBoardBounds(board);
+      applyBrainZoom(saved?.zoom || state.brain.zoom || 1.0, false);
     } else {
       clearPanelFreeStyles(board);
+      applyBrainZoom(1.0, false);
     }
   }
 
@@ -2736,8 +2779,9 @@
         const startH = card.offsetHeight;
 
         const onMove = (ev) => {
-          const nw = Math.max(300, Math.min(2600, Math.round(startW + (ev.clientX - startX))));
-          const nh = Math.max(240, Math.min(2400, Math.round(startH + (ev.clientY - startY))));
+          const z = state.brain.zoom || 1;
+          const nw = Math.max(300, Math.min(2600, Math.round(startW + (ev.clientX - startX) / z)));
+          const nh = Math.max(240, Math.min(2400, Math.round(startH + (ev.clientY - startY) / z)));
           card.style.width = `${nw}px`;
           card.style.height = `${nh}px`;
           refreshFreeBoardBounds(board);
@@ -2780,9 +2824,10 @@
           let moved = false;
 
           const onFreeMove = (ev) => {
-            const dx = ev.clientX - startX;
-            const dy = ev.clientY - startY;
-            if (!moved && Math.hypot(dx, dy) < 4) return;
+            const z = state.brain.zoom || 1;
+            const dx = (ev.clientX - startX) / z;
+            const dy = (ev.clientY - startY) / z;
+            if (!moved && Math.hypot(dx * z, dy * z) < 4) return;
             moved = true;
             sourceCard.classList.add('is-dragging');
             const nl = Math.max(0, Math.round(origLeft + dx));
@@ -2894,7 +2939,7 @@
     document.querySelectorAll('#brainLayoutBar [data-board-mode]').forEach((btn) => {
       btn.addEventListener('click', () => {
         const mode = btn.dataset.boardMode || 'free';
-        const raw = localStorage.getItem('nc_brain_layout_v3');
+        const raw = localStorage.getItem('nc_brain_layout_v4');
         let saved = {};
         try { if (raw) saved = JSON.parse(raw); } catch (_) {}
         applyBrainBoardLayout({ ...saved, mode });
@@ -2924,11 +2969,49 @@
 
     if ($('btnBrainResetLayout')) {
       $('btnBrainResetLayout').addEventListener('click', () => {
-        localStorage.removeItem('nc_brain_layout_v3');
+        localStorage.removeItem('nc_brain_layout_v4');
         const mode = window.innerWidth >= 980 ? 'free' : 'grid';
-        applyBrainBoardLayout({ order: DEFAULT_BRAIN_ORDER, wide: [], mode, free: getDefaultFreeCoords(board) });
-        showToast('Đã đặt lại bố cục 4 khối mặc định!');
+        applyBrainZoom(1.0, false);
+        applyBrainBoardLayout({ order: DEFAULT_BRAIN_ORDER, wide: [], mode, zoom: 1.0, free: getDefaultFreeCoords(board) });
+        showToast('Đã đặt lại bố cục 4 khối mặc định & Zoom 100%!');
       });
+    }
+
+    if ($('btnBrainZoomOut')) {
+      $('btnBrainZoomOut').addEventListener('click', () => applyBrainZoom((state.brain.zoom || 1) - 0.15, true));
+    }
+    if ($('btnBrainZoomIn')) {
+      $('btnBrainZoomIn').addEventListener('click', () => applyBrainZoom((state.brain.zoom || 1) + 0.15, true));
+    }
+    if ($('btnBrainZoomReset')) {
+      $('btnBrainZoomReset').addEventListener('click', () => applyBrainZoom(1.0, true));
+    }
+    if ($('btnBrainZoomFit')) {
+      $('btnBrainZoomFit').addEventListener('click', () => {
+        const vp = $('brainInfiniteViewport');
+        if (!vp) return;
+        let maxR = 1000;
+        board.querySelectorAll('.brain-module').forEach((card) => {
+          const l = parseFloat(card.style.left) || 0;
+          const w = card.offsetWidth || parseFloat(card.style.width) || 460;
+          if (l + w + 24 > maxR) maxR = l + w + 24;
+        });
+        const fitZoom = Math.min(1.0, Math.max(0.45, (vp.clientWidth - 20) / maxR));
+        applyBrainZoom(fitZoom, true);
+        vp.scrollTo({ left: 0, top: 0, behavior: 'smooth' });
+      });
+    }
+    if ($('brainInfiniteViewport')) {
+      $('brainInfiniteViewport').addEventListener(
+        'wheel',
+        (e) => {
+          if (!(e.ctrlKey || e.metaKey)) return;
+          e.preventDefault();
+          const step = e.deltaY < 0 ? 0.08 : -0.08;
+          applyBrainZoom((state.brain.zoom || 1) + step, true);
+        },
+        { passive: false }
+      );
     }
   }
 

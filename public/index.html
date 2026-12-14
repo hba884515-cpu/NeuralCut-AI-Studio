@@ -230,12 +230,19 @@
               <button type="button" class="mini-hud-btn" data-board-mode="col" title="Xếp thẳng 1 cột dọc">▥ 1 Cột</button>
               <button type="button" class="mini-hud-btn" id="btnBrainResetLayout" title="Khôi phục mặc định">↺ Mặc định</button>
             </div>
+            <div class="subtabs-bar" id="brainZoomBar" style="margin-bottom:0; padding:4px;" title="Zoom phóng to / thu nhỏ không gian vô hạn (hỗ trợ Ctrl/Chụm 2 ngón trên trackpad)">
+              <button type="button" class="mini-hud-btn" id="btnBrainZoomOut" title="Thu nhỏ không gian (-15%)">➖</button>
+              <button type="button" class="mini-hud-btn" id="btnBrainZoomReset" title="Đặt lại tỷ lệ 100%" style="min-width:52px;">100%</button>
+              <button type="button" class="mini-hud-btn" id="btnBrainZoomIn" title="Phóng to không gian (+15%)">➕</button>
+              <button type="button" class="mini-hud-btn" id="btnBrainZoomFit" title="Thu nhỏ vừa khít toàn bộ khối đang mở">⛶ Vừa khung</button>
+            </div>
             <button class="btn btn-ghost btn-sm" id="btnBrainMeasureOnly">🔍 Đo lường trước</button>
             <button class="btn btn-neon" id="btnBrainExecute">⚡ Kích Hoạt Bộ Não Tự Động Edit</button>
           </div>
         </div>
 
         <div class="brain-infinite-viewport" id="brainInfiniteViewport">
+        <div class="brain-zoom-stage" id="brainZoomStage">
         <div class="brain-board" id="brainWorkspaceBoard">
           <!-- MODULE 1: NẠP VIDEO CHO BỘ NÃO AI -->
           <div class="glass-card brain-module" data-brain-panel="ingest" id="brainPanelIngest">
@@ -593,6 +600,7 @@
               </div>
             </div>
           </div>
+        </div>
         </div>
         </div>
 
