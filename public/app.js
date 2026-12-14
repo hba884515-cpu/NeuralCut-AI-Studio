@@ -3843,7 +3843,10 @@
     state.brain.lastPlan = plan;
     $('brainRecCard').style.display = 'flex';
     $('brCategoryBadge').textContent = `🎯 ${plan.categoryLabel || plan.category}`;
-    $('brSubjectText').textContent = plan.detectedSubject || '';
+    $('brSubjectText').textContent = plan.coreEntity || plan.detectedSubject || '';
+    if ($('brainVideoTitleInput') && !$('brainVideoTitleInput').value.trim() && (plan.videoTitle || plan.detectedSubject)) {
+      $('brainVideoTitleInput').placeholder = `Gợi ý AI: ${plan.videoTitle || plan.detectedSubject}`;
+    }
     $('brConfidenceBadge').textContent = `${plan.confidence || 90}% Tin cậy`;
     $('brRatioReason').textContent = `Khuyến nghị ${plan.recommendedRatio} — ${plan.ratioReason || ''}`;
     if ($('brainRatioHint')) {
@@ -3852,16 +3855,16 @@
 
     // Push live AI music & transition recommendations into Module 3 (Quyền quyết định của bạn)
     if ($('brainBgmAdvice')) {
-      const hasNeed = plan.needsBgm !== false;
+      const hasNeed = plan.needsBgm === true && Boolean(plan.bgmMood);
       $('brainBgmAdvice').classList.toggle('warn', !hasNeed);
       $('brainBgmAdvice').textContent = hasNeed
-        ? `🎵 Khuyến nghị AI: Bật "${plan.bgmMood || 'acoustic_warm.mp3'}" — ${plan.bgmReason || 'Nhạc nhẹ tự giảm âm khi nói.'}`
-        : `🔇 Khuyến nghị AI: Tắt nhạc nền — ${plan.bgmReason || 'Video đã có âm thanh/nhạc gốc đầy đủ, tránh đè nhịp.'}`;
+        ? `🎵 Khuyến nghị AI: Bật "${plan.bgmMood}" — ${plan.bgmReason || 'Nhạc nhẹ tự giảm âm khi nói.'}`
+        : `🔇 Khuyến nghị AI: KHÔNG chèn nhạc nền — ${plan.bgmReason || 'Video có thoại / âm thanh thật — thà tắt nhạc còn hơn ghép lệch tông.'}`;
     }
     if ($('brainTransAdvice')) {
       const moodMap = { gentle: '🌸 Nhẹ nhàng', balanced: '🎬 Cân bằng', dynamic: '⚡ Mạnh mẽ' };
-      const moodLabel = moodMap[plan.recommendedTransitionMood || 'balanced'] || '🎬 Cân bằng';
-      $('brainTransAdvice').textContent = `🔀 Khuyến nghị AI: ${moodLabel} (${plan.transitionStyle || 'zoom'}) — ${plan.transitionAdvice || 'Chuyển cảnh mượt đúng ngữ cảnh.'}`;
+      const moodLabel = moodMap[plan.recommendedTransitionMood || 'gentle'] || '🌸 Nhẹ nhàng';
+      $('brainTransAdvice').textContent = `🔀 Khuyến nghị AI: ${moodLabel} (${plan.transitionStyle || 'fade'}) — ${plan.transitionAdvice || 'Chuyển cảnh sạch, đúng nhịp.'}`;
     }
 
     // Simplicity Audit
@@ -4127,12 +4130,16 @@
 
     try {
       const directorMode = $('brainDirectorMode')?.value || state.brain.directorMode || 'auto';
+      const videoTitle = $('brainVideoTitleInput')?.value.trim() || '';
       const brollNames = getSelectedBrainBrollNames();
       const res = await api('/api/brain/measure', {
         method: 'POST',
-        body: JSON.stringify({ inputName: target, directorMode, brollNames })
+        body: JSON.stringify({ inputName: target, directorMode, brollNames, videoTitle })
       });
-      if (res.plan) res.plan._forFile = target;
+      if (res.plan) {
+        res.plan._forFile = target;
+        res.plan._titleKey = videoTitle;
+      }
       setBrainPhase('planning', false);
       renderBrainPlan(res.plan);
       renderBrainLogs([...(res.plan.reasoningSteps || []), '✅ Đã xong đo lường & Storyboard! Chọn B-Roll / tỷ lệ nếu muốn rồi bấm Kích Hoạt Bộ Não.']);
@@ -4191,12 +4198,19 @@
 
     try {
       const directorMode = $('brainDirectorMode')?.value || state.brain.directorMode || 'auto';
+      const videoTitle = $('brainVideoTitleInput')?.value.trim() || '';
       const brollNames = getSelectedBrainBrollNames();
       const selTpl = state.brain.selectedTemplate;
+      const canReusePlan = Boolean(
+        state.brain.lastPlan &&
+        state.brain.lastPlan._forFile === target &&
+        (state.brain.lastPlan._titleKey || '') === videoTitle
+      );
       const startRes = await api('/api/brain/autopilot', {
         method: 'POST',
         body: JSON.stringify({
           inputName: target,
+          videoTitle,
           ratioMode: state.brain.ratioMode || 'auto',
           bgmDecision: $('brainBgmSelect')?.value || state.brain.bgmDecision || 'auto',
           transitionMood: state.brain.transitionMood || 'auto',
@@ -4228,7 +4242,7 @@
           enablePunchIn: $('brainEnablePunchIn')?.checked !== false,
           enableSfx: $('brainEnableSfx')?.checked !== false,
           enableLogoEndCard: Boolean($('brainEnableLogoCard')?.checked),
-          planOverride: state.brain.lastPlan && state.brain.lastPlan._forFile === target ? state.brain.lastPlan : null
+          planOverride: canReusePlan ? state.brain.lastPlan : null
         })
       });
 

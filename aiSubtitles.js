@@ -178,56 +178,75 @@ function buildSegmentsFromText(rawInput, totalDurationSec = 15) {
   return parsed;
 }
 
+function wrapEditorialText(text, maxCharsPerLine = 34) {
+  const clean = String(text || '').replace(/\s+/g, ' ').trim();
+  if (!clean) return '';
+  if (clean.length <= maxCharsPerLine) return clean;
+  const words = clean.split(' ');
+  const lines = [];
+  let cur = '';
+  for (const w of words) {
+    if (cur && (cur.length + 1 + w.length) > maxCharsPerLine && lines.length < 1) {
+      lines.push(cur);
+      cur = w;
+    } else {
+      cur = cur ? `${cur} ${w}` : w;
+    }
+  }
+  if (cur) lines.push(cur);
+  return lines.join('\n');
+}
+
 const SUB_THEMES = {
   neon_cyan: {
-    primary: '&H00FFE500', // Neon cyan (ASS BGR)
-    outline: '&H004D1220',
-    back: '&H80000000',
-    borderStyle: 1,
-    outlineSize: 4
+    primary: '&H00FFFFFF', // Crisp pure white main text with subtle cyan-tinted shadow/glass
+    outline: '&H00261A10',
+    back: '&H960C111E',
+    borderStyle: 3,
+    outlineSize: 10
   },
   tiktok_gold: {
-    primary: '&H0016CCFA', // Vibrant gold (ASS BGR)
-    outline: '&H00000000',
-    back: '&H80000000',
-    borderStyle: 1,
-    outlineSize: 4
+    primary: '&H00FFFFFF',
+    outline: '&H0012151E',
+    back: '&HA6090D16',
+    borderStyle: 3,
+    outlineSize: 10
   },
   classic_white: {
     primary: '&H00FFFFFF',
-    outline: '&H00000000',
-    back: '&H80000000',
+    outline: '&H00141418',
+    back: '&H70000000',
     borderStyle: 1,
-    outlineSize: 4
+    outlineSize: 2.2
   },
   boxed_dark: {
     primary: '&H00FFFFFF',
-    outline: '&H00101010',
-    back: '&HB0000000',
+    outline: '&H000D111A',
+    back: '&HB40B101B',
     borderStyle: 3,
-    outlineSize: 3
+    outlineSize: 11
   }
 };
 
 const STICKER_PRESETS = {
-  hot_trend: { text: 'HOT TREND', color: '&H0045D9FF', outline: '&H000018A8', back: '&HC80F172A' },
-  best_seller: { text: 'BEST SELLER', color: '&H0016CCFA', outline: '&H001E293B', back: '&HC80F172A' },
-  new_drop: { text: 'NEW 2026 AI', color: '&H00FFE500', outline: '&H004D1220', back: '&HC80F172A' },
-  sale_deal: { text: 'SAN DEAL HOT', color: '&H00FFFFFF', outline: '&H001122CC', back: '&HC81122CC' },
-  rec_dot: { text: '[REC] LIVE', color: '&H003B3BFF', outline: '&H00000000', back: '&H80000000' }
+  hot_trend: { text: 'TRENDING', color: '&H00F8FAFC', outline: '&H000F172A', back: '&HB40F172A' },
+  best_seller: { text: 'CHẤT LƯỢNG CAO', color: '&H007DF9FF', outline: '&H000F172A', back: '&HB40F172A' },
+  new_drop: { text: 'MỚI 2026', color: '&H0038BDF8', outline: '&H000F172A', back: '&HB40F172A' },
+  sale_deal: { text: 'ƯU ĐÃI', color: '&H00FFFFFF', outline: '&H001E293B', back: '&HB41E293B' },
+  rec_dot: { text: '● THỰC TẾ', color: '&H00F8FAFC', outline: '&H000F172A', back: '&HB40F172A' }
 };
 
 function getTitleAnimTag(titleAnim) {
   if (titleAnim === 'pop_bounce') {
-    return '{\\fad(160,140)\\fscx76\\fscy76\\t(0,170,\\fscx108\\fscy108)\\t(170,290,\\fscx100\\fscy100)}';
+    return '{\\fad(180,180)\\fscx92\\fscy92\\t(0,220,\\fscx102\\fscy102)\\t(220,340,\\fscx100\\fscy100)}';
   }
   if (titleAnim === 'slide_up') {
-    return '{\\fad(220,160)\\fscy82\\t(0,220,\\fscy104)\\t(220,340,\\fscy100)}';
+    return '{\\fad(220,180)\\fscy90\\t(0,240,\\fscy100)}';
   }
   if (titleAnim === 'fade_smooth') {
-    return '{\\fad(320,240)}';
+    return '{\\fad(280,220)}';
   }
-  return '';
+  return '{\\fad(180,160)}';
 }
 
 function buildAssSubtitleFile({
@@ -246,28 +265,28 @@ function buildAssSubtitleFile({
 }) {
   const styleCfg = SUB_THEMES[theme] || SUB_THEMES.tiktok_gold;
   const minDim = Math.min(width, height);
-  const subFontSize = Math.round(minDim * 0.056);
-  const hookFontSize = Math.round(minDim * 0.056);
-  const calloutTopSize = Math.round(minDim * 0.056);
-  const calloutGoldSize = Math.round(minDim * 0.072);
-  const wmFontSize = Math.round(minDim * 0.028);
-  const stickerFontSize = Math.round(minDim * 0.032);
+  const subFontSize = Math.round(minDim * 0.044);
+  const hookFontSize = Math.round(minDim * 0.048);
+  const calloutTopSize = Math.round(minDim * 0.036);
+  const calloutGoldSize = Math.round(minDim * 0.056);
+  const wmFontSize = Math.round(minDim * 0.024);
+  const stickerFontSize = Math.round(minDim * 0.025);
 
   const subAlign =
     subtitlePosition === 'top' ? 8 : subtitlePosition === 'middle' || subtitlePosition === 'center' ? 5 : 2;
   const subMarginV =
     subtitlePosition === 'middle' || subtitlePosition === 'center' ? 0 : Math.round(height * 0.11);
-  const hookMarginV = Math.round(height * 0.10);
-  const calloutMarginV = Math.round(height * 0.17);
-  const wmMarginV = Math.round(height * 0.03);
-  const stickerMarginV = Math.round(height * 0.035);
-  const marginSide = Math.round(width * 0.06);
+  const hookMarginV = Math.round(height * 0.085);
+  const calloutMarginV = Math.round(height * 0.16);
+  const wmMarginV = Math.round(height * 0.032);
+  const stickerMarginV = Math.round(height * 0.034);
+  const marginSide = Math.round(width * 0.07);
 
   const localFontsDir = path.join(__dirname, 'fonts');
   const hasCustomFonts =
     fs.existsSync(localFontsDir) &&
     fs.readdirSync(localFontsDir).some((f) => /\.(ttf|otf)$/i.test(f));
-  const subFontName = hasCustomFonts ? 'Be Vietnam Pro' : 'Arial';
+  const subFontName = hasCustomFonts ? 'Be Vietnam Pro' : 'Helvetica Neue';
   const stickerCfg = STICKER_PRESETS[stickerBadge] || STICKER_PRESETS.hot_trend;
 
   const lines = [
@@ -275,58 +294,57 @@ function buildAssSubtitleFile({
     'ScriptType: v4.00+',
     `PlayResX: ${width}`,
     `PlayResY: ${height}`,
-    'WrapStyle: 1',
+    'WrapStyle: 2',
     'ScaledBorderAndShadow: yes',
     '',
     '[V4+ Styles]',
     'Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding',
-    `Style: SubStyle,${subFontName},${subFontSize},${styleCfg.primary},&H00FFFFFF,${styleCfg.outline},${styleCfg.back},-1,0,0,0,100,100,0,0,${styleCfg.borderStyle},${styleCfg.outlineSize},2,${subAlign},${marginSide},${marginSide},${subMarginV},1`,
-    `Style: HookStyle,${subFontName},${hookFontSize},&H0016CCFA,&H00FFFFFF,&H000F172A,&HC80F172A,-1,0,0,0,100,100,0,0,3,8,0,8,${marginSide},${marginSide},${hookMarginV},1`,
-    `Style: CalloutStyle,${subFontName},${calloutTopSize},&H00FFFFFF,&H00FFFFFF,&H000F172A,&H90000000,-1,0,0,0,100,100,0,0,1,5,2,8,${marginSide},${marginSide},${calloutMarginV},1`,
-    `Style: WmStyle,${subFontName},${wmFontSize},&H55FFFFFF,&H00FFFFFF,&H88000000,&H00000000,-1,0,0,0,100,100,1,0,1,2,1,9,${marginSide},${Math.round(width * 0.04)},${wmMarginV},1`,
-    `Style: StickerStyle,${subFontName},${stickerFontSize},${stickerCfg.color},&H00FFFFFF,${stickerCfg.outline},${stickerCfg.back},-1,0,0,0,100,100,1,0,3,6,0,7,${Math.round(width * 0.04)},${marginSide},${stickerMarginV},1`,
+    `Style: SubStyle,${subFontName},${subFontSize},${styleCfg.primary},&H00FFFFFF,${styleCfg.outline},${styleCfg.back},-1,0,0,0,100,100,0.4,0,${styleCfg.borderStyle},${styleCfg.outlineSize},${styleCfg.borderStyle === 3 ? 0 : 1.5},${subAlign},${marginSide},${marginSide},${subMarginV},1`,
+    `Style: HookStyle,${subFontName},${hookFontSize},&H00FFFFFF,&H00FFFFFF,&H000D111A,&HB80D111A,-1,0,0,0,100,100,0.6,0,3,12,0,8,${marginSide},${marginSide},${hookMarginV},1`,
+    `Style: CalloutStyle,${subFontName},${calloutTopSize},&H00F8FAFC,&H00FFFFFF,&H000D111A,&H900D111A,-1,0,0,0,100,100,0.8,0,1,2.2,1.5,8,${marginSide},${marginSide},${calloutMarginV},1`,
+    `Style: WmStyle,${subFontName},${wmFontSize},&H75FFFFFF,&H00FFFFFF,&H60000000,&H00000000,0,0,0,0,100,100,1,0,1,1.2,0,9,${marginSide},${Math.round(width * 0.045)},${wmMarginV},1`,
+    `Style: StickerStyle,${subFontName},${stickerFontSize},${stickerCfg.color},&H00FFFFFF,${stickerCfg.outline},${stickerCfg.back},-1,0,0,0,100,100,1.2,0,3,8,0,7,${Math.round(width * 0.045)},${marginSide},${stickerMarginV},1`,
     '',
     '[Events]',
     'Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text'
   ];
 
   const endStr = formatAssTime(Math.max(1, durationSec));
-  const hookEndSec = hookDurationSec > 0 ? Math.min(durationSec, hookDurationSec) : (Array.isArray(callouts) && callouts.length > 0 ? Math.min(durationSec, 3.4) : durationSec);
+  const hookEndSec = hookDurationSec > 0 ? Math.min(durationSec, hookDurationSec) : Math.min(durationSec, 3.2);
   const hookEndStr = formatAssTime(Math.max(0.8, hookEndSec));
   const hookAnim = getTitleAnimTag(titleAnim);
   const subAnim =
-    titleAnim === 'pop_bounce'
-      ? '{\\fad(100,80)\\fscx90\\fscy90\\t(0,120,\\fscx103\\fscy103)\\t(120,210,\\fscx100\\fscy100)}'
-      : titleAnim === 'fade_smooth'
-        ? '{\\fad(160,120)}'
-        : '';
+    titleAnim === 'fade_smooth'
+      ? '{\\fad(140,120)}'
+      : '{\\fad(90,80)\\fscx96\\fscy96\\t(0,130,\\fscx100\\fscy100)}';
 
   if (hookText && hookText.trim()) {
-    lines.push(`Dialogue: 3,0:00:00.00,${hookEndStr},HookStyle,,0,0,0,,${hookAnim}${escapeAssText(hookText.trim())}`);
+    const wrappedHook = wrapEditorialText(hookText.trim(), 26);
+    lines.push(`Dialogue: 3,0:00:00.00,${hookEndStr},HookStyle,,0,0,0,,${hookAnim}${escapeAssText(wrappedHook)}`);
   }
   if (stickerBadge && stickerBadge !== 'none' && STICKER_PRESETS[stickerBadge]) {
-    const stickerAnim = '{\\fad(180,150)\\fscx85\\fscy85\\t(0,220,\\fscx106\\fscy106)\\t(220,340,\\fscx100\\fscy100)}';
+    const stickerAnim = '{\\fad(200,180)}';
     lines.push(`Dialogue: 2,0:00:00.00,${endStr},StickerStyle,,0,0,0,,${stickerAnim}${escapeAssText(stickerCfg.text)}`);
   }
   if (watermarkText && watermarkText.trim()) {
     lines.push(`Dialogue: 1,0:00:00.00,${endStr},WmStyle,,0,0,0,,${escapeAssText(watermarkText.trim())}`);
   }
 
-  // Video 5 Style Two-Tone Gold & White Kinetic Keyword Callouts
+  // Modern Editorial Keyword Callouts (clean typography, minimal tracking & soft warm gold accent)
   if (Array.isArray(callouts)) {
-    const calloutPop = '{\\fad(120,130)\\fscx76\\fscy76\\t(0,150,\\fscx108\\fscy108)\\t(150,250,\\fscx100\\fscy100)}';
+    const calloutPop = '{\\fad(150,150)\\fscx92\\fscy92\\t(0,180,\\fscx100\\fscy100)}';
     for (const co of callouts) {
       if (!co) continue;
-      const top = escapeAssText(co.topLine || '');
-      const gold = escapeAssText(co.goldHighlight || '');
+      const top = escapeAssText(wrapEditorialText(co.topLine || '', 26));
+      const gold = escapeAssText(wrapEditorialText(co.goldHighlight || '', 22));
       if (!top && !gold) continue;
       const stSec = Math.max(0, Number(co.startSec) || 0);
       const enSec = Math.min(durationSec, Math.max(stSec + 1.0, Number(co.endSec) || stSec + 2.2));
       const st = formatAssTime(stSec);
       const en = formatAssTime(enSec);
       const body = top && gold
-        ? `${calloutPop}{\\c&H00FFFFFF&\\fs${calloutTopSize}}${top}\\N{\\c&H0016CCFA&\\fs${calloutGoldSize}}${gold}`
-        : `${calloutPop}{\\c&H0016CCFA&\\fs${calloutGoldSize}}${gold || top}`;
+        ? `${calloutPop}{\\c&H00E2E8F0&\\fsp1.5\\fs${calloutTopSize}}${top}\\N{\\c&H005EEAD4&\\fsp0.5\\fs${calloutGoldSize}}${gold}`
+        : `${calloutPop}{\\c&H005EEAD4&\\fsp0.5\\fs${calloutGoldSize}}${gold || top}`;
       lines.push(`Dialogue: 4,${st},${en},CalloutStyle,,0,0,0,,${body}`);
     }
   }
@@ -334,8 +352,9 @@ function buildAssSubtitleFile({
   for (const seg of segments) {
     if (!seg || !seg.text) continue;
     const st = formatAssTime(seg.startSec);
-    const en = formatAssTime(Math.max((Number(seg.startSec) || 0) + 0.25, seg.endSec));
-    lines.push(`Dialogue: 3,${st},${en},SubStyle,,0,0,0,,${subAnim}${escapeAssText(seg.text)}`);
+    const en = formatAssTime(Math.max((Number(seg.startSec) || 0) + 0.35, seg.endSec));
+    const wrappedSub = wrapEditorialText(seg.text, width > height ? 44 : 30);
+    lines.push(`Dialogue: 3,${st},${en},SubStyle,,0,0,0,,${subAnim}${escapeAssText(wrappedSub)}`);
   }
 
   return lines.join('\n') + '\n';

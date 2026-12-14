@@ -529,10 +529,11 @@ const server = http.createServer(async (req, res) => {
       }
       await ensureBuiltInBgms(BGM_DIR);
       const directorMode = String(body.directorMode || 'auto');
+      const videoTitle = String(body.videoTitle || '').trim();
       const brollNames = Array.isArray(body.brollNames) ? body.brollNames.map((n) => path.basename(String(n || ''))).filter(Boolean) : [];
       const tempDir = path.join(WORK_DIR, `BRAIN_MEASURE_${Date.now()}`);
       try {
-        const resBrain = await measureAndPlanWithBrain({ inputPath, workDir: tempDir, bgmDir: BGM_DIR, directorMode, brollNames });
+        const resBrain = await measureAndPlanWithBrain({ inputPath, workDir: tempDir, bgmDir: BGM_DIR, directorMode, brollNames, videoTitle });
         return sendJson(res, 200, { ok: true, inputName, ...resBrain });
       } finally {
         try { fs.rmSync(tempDir, { recursive: true, force: true }); } catch (_) {}
@@ -643,6 +644,7 @@ const server = http.createServer(async (req, res) => {
         }
       };
 
+      const reqVideoTitle = String(body.videoTitle || '').trim();
       (async () => {
         await ensureBuiltInBgms(BGM_DIR);
         await ensureBuiltInSfx(SFX_DIR);
@@ -652,38 +654,47 @@ const server = http.createServer(async (req, res) => {
           brainData = { probe, plan: body.planOverride, source: 'confirmed_plan' };
           pushLog('📋 Đã nhận kịch bản Storyboard đã duyệt — tiến hành thực thi ngay...', 'planning');
         } else {
-          pushLog('👁️ Đang quét khung hình, đo độ đơn điệu & lập kịch bản B-Roll...', 'vision');
+          pushLog('👁️ Đang quét khung hình, đo âm thanh & lập kịch bản bám sát tiêu đề...', 'vision');
           brainData = await measureAndPlanWithBrain({
             inputPath,
             workDir: path.join(jobWorkDir, 'measure'),
             bgmDir: BGM_DIR,
             directorMode,
-            brollNames
+            brollNames,
+            videoTitle: reqVideoTitle
           });
           jobState.brainPlan = brainData.plan;
           pushLog(
-            `🎯 Đo lường: ${brainData.plan.categoryLabel} (${brainData.plan.simplicityScoreBefore}→${brainData.plan.proScoreAfter}/10) — Mode: ${brainData.plan.directorMode}`,
+            `🎯 Đo lường: ${brainData.plan.categoryLabel} (${brainData.plan.simplicityScoreBefore}→${brainData.plan.proScoreAfter}/10) — Chủ đề: ${brainData.plan.coreEntity || brainData.plan.detectedSubject}`,
             'planning'
           );
         }
 
         const plan = JSON.parse(JSON.stringify(brainData.plan));
+        if (reqVideoTitle) {
+          plan.videoTitle = reqVideoTitle;
+          plan.coreEntity = reqVideoTitle;
+          if (!body.hookText) plan.hookTitle = reqVideoTitle.slice(0, 48);
+        }
 
-        // 1) Apply synced Template from Kho Mau if user selected one
+        // 1) Apply synced Template from Kho Mau if user selected one (without forcing mismatched BGM/glitch onto spoken real-life videos)
         const tplOv = body.templateOverride && typeof body.templateOverride === 'object' ? body.templateOverride : null;
         if (tplOv) {
           if (tplOv.effectPreset) plan.effectPreset = tplOv.effectPreset;
           if (tplOv.transitionStyle) plan.transitionStyle = tplOv.transitionStyle;
           if (tplOv.secondaryTransition) plan.secondaryTransition = tplOv.secondaryTransition;
-          if (tplOv.videoEffect) plan.videoEffect = tplOv.videoEffect;
+          if (tplOv.videoEffect) {
+            const harshVfx = ['glitch', 'rgb_split', 'vhs', 'camera_shake', 'blur'].includes(tplOv.videoEffect);
+            if (!(plan.hasSpeech && harshVfx)) plan.videoEffect = tplOv.videoEffect;
+          }
           if (tplOv.subTheme) plan.subTheme = tplOv.subTheme;
           if (tplOv.titleAnim) plan.titleAnim = tplOv.titleAnim;
-          if (tplOv.stickerBadge) plan.stickerBadge = tplOv.stickerBadge;
+          if (tplOv.stickerBadge && !plan.hasSpeech) plan.stickerBadge = tplOv.stickerBadge;
           if (tplOv.watermarkText) plan.watermarkText = tplOv.watermarkText;
-          if (tplOv.bgmMood && !plan.hasExistingMusic) plan.bgmMood = tplOv.bgmMood;
+          if (tplOv.bgmMood && !plan.hasExistingMusic && plan.needsBgm !== false) plan.bgmMood = tplOv.bgmMood;
           if (!plan.hasSpeech && tplOv.speed) plan.speed = Number(tplOv.speed);
           if (tplOv.logoEndCard !== undefined) plan.logoEndCard = Boolean(tplOv.logoEndCard);
-          pushLog(`✨ Áp dụng chuẩn thông số Kho Mẫu: ${tplOv.title || tplOv.id}`, 'planning');
+          pushLog(`✨ Áp dụng thông số Kho Mẫu (bảo toàn độ sạch âm thanh & chủ đề): ${tplOv.title || tplOv.id}`, 'planning');
         }
 
         // 2) Apply user Transition Mood / Transition Style decision from Module 3
@@ -693,14 +704,14 @@ const server = http.createServer(async (req, res) => {
           plan.transitionStyle = transOv;
         } else if (transMood === 'gentle') {
           plan.transitionStyle = 'fade';
-          plan.secondaryTransition = 'light_leak';
-          plan.videoEffect = 'glow_bloom';
+          plan.secondaryTransition = 'none';
+          if (plan.hasSpeech) plan.videoEffect = 'none';
         } else if (transMood === 'balanced') {
           plan.transitionStyle = 'zoom';
           plan.secondaryTransition = 'smoothleft';
         } else if (transMood === 'dynamic') {
           plan.transitionStyle = 'whip_pan';
-          plan.secondaryTransition = 'glitch';
+          plan.secondaryTransition = 'zoom';
           plan.videoEffect = 'sharpen';
         }
         if ((transOv !== 'auto' || transMood !== 'auto') && plan.storyboard && Array.isArray(plan.storyboard.brollBeats)) {
@@ -734,7 +745,7 @@ const server = http.createServer(async (req, res) => {
           pushLog('🔊 Giữ nguyên âm thanh gốc & đồng bộ hiệu ứng SFX.', 'effects');
         }
 
-        // 3) Smart BGM decision (honors explicit 'none', chosen track, or AI's needsBgm audit)
+        // 3) Smart BGM decision ("Better no BGM than wrong BGM" — never force BGM when AI says needsBgm === false)
         const bgmDec = String(body.bgmDecision || 'auto');
         let bgmFile = '';
         if (bgmDec === 'none') {
@@ -743,15 +754,19 @@ const server = http.createServer(async (req, res) => {
           bgmFile = path.basename(bgmDec);
         } else if (body.bgmName) {
           bgmFile = path.basename(String(body.bgmName));
-        } else if (plan.needsBgm !== false) {
-          bgmFile = plan.bgmMood || '';
+        } else if (plan.needsBgm === true && plan.bgmMood) {
+          bgmFile = plan.bgmMood;
         }
         const bgmPath = bgmFile && fs.existsSync(path.join(BGM_DIR, bgmFile)) ? path.join(BGM_DIR, bgmFile) : '';
         if (bgmPath) {
-          pushLog(`🎵 Nhạc nền tự động (Ducking dưới giọng nói): ${bgmFile}`, 'effects');
+          pushLog(`🎵 Nhạc nền tinh tế (Ducking êm dưới tiếng nói): ${bgmFile}`, 'effects');
         } else {
-          pushLog('🔇 Giữ âm thanh sạch nguyên bản (Không chèn thêm nhạc nền để tránh lệch nhịp).', 'effects');
+          pushLog('🔇 Không chèn nhạc nền — giữ trọn âm thanh gốc sạch sẽ, không lệch tông.', 'effects');
         }
+
+        const resolvedTitle = reqVideoTitle || plan.videoTitle || plan.detectedSubject || '';
+        const resolvedEntity = plan.coreEntity || resolvedTitle;
+        const resolvedHook = String(body.hookText || reqVideoTitle || (tplOv && tplOv.hookText) || plan.hookTitle || '').trim();
 
         const resData = await runAutoEditJob({
           inputPath,
@@ -761,26 +776,31 @@ const server = http.createServer(async (req, res) => {
           frameStyle: plan.frameStyle || 'blur_fit',
           fastPreset: body.fastPreset !== false,
           autoCutSilence: true,
-          autoSceneBeat: true,
-          transitionStyle: plan.transitionStyle || 'zoom',
+          cutSegments: Array.isArray(plan.cutSegments) ? plan.cutSegments : [],
+          autoSceneBeat: !plan.hasSpeech,
+          transitionStyle: plan.transitionStyle || 'fade',
           secondaryTransition: plan.secondaryTransition || 'none',
-          videoEffect: plan.videoEffect || 'sharpen',
-          motionStyle: plan.motionStyle || 'pulse_zoom',
-          backdropTheme: plan.backdropTheme || 'cyber_neon',
+          videoEffect: plan.videoEffect || 'none',
+          motionStyle: plan.motionStyle || 'none',
+          backdropTheme: plan.backdropTheme || 'dark_clean',
           vignette: plan.videoEffect === 'vignette',
-          speed: plan.hasSpeech ? 1.0 : (Number(plan.speed) || 1.05),
+          noiseDb: -37,
+          minSilenceSec: 0.72,
+          speed: plan.hasSpeech ? 1.0 : (Number(plan.speed) || 1.03),
           colorBoost: true,
-          effectPreset: plan.effectPreset || 'commercial',
+          effectPreset: plan.effectPreset || 'warm',
           autoSubtitles: voiceSegments.length > 0 || Boolean(plan.hasSpeech),
           subSegmentsOverride: voiceSegments.length > 0 ? voiceSegments : null,
-          subTheme: plan.subTheme || 'neon_cyan',
+          subTheme: plan.subTheme || 'tiktok_gold',
           subtitlePosition: 'bottom',
           titleAnim: plan.titleAnim || 'pop_bounce',
           stickerBadge: plan.stickerBadge || 'none',
-          hookText: String(body.hookText || (tplOv && tplOv.hookText) || plan.hookTitle || '').trim(),
+          hookText: resolvedHook,
           watermarkText: String(body.watermarkText || (tplOv && tplOv.watermarkText) || plan.watermarkText || '@NeuralCut.AI').trim(),
+          videoTitle: resolvedTitle,
+          coreEntity: resolvedEntity,
           bgmPath,
-          bgmVolume: shouldAddVoiceover || plan.hasSpeech ? 0.13 : 0.22,
+          bgmVolume: shouldAddVoiceover || plan.hasSpeech ? 0.09 : 0.16,
           voiceVolume: 1.15,
           voiceoverPath,
           storyboard: plan.storyboard || null,
@@ -895,6 +915,8 @@ const server = http.createServer(async (req, res) => {
 
         let directorStoryboard = body.storyboardOverride || null;
         let autoHook = body.hookText || '';
+        const editTitle = String(body.videoTitle || body.hookText || '').trim();
+        let editEntity = editTitle;
         if (enableDirector && !directorStoryboard && body.autoDirectorPlan !== false) {
           pushLog('🎬 Đạo Diễn AI đang lập Storyboard cắt cảnh & B-Roll cho Trình Chỉnh Sửa...');
           try {
@@ -903,9 +925,11 @@ const server = http.createServer(async (req, res) => {
               workDir: path.join(jobWorkDir, 'plan_probe'),
               bgmDir: BGM_DIR,
               directorMode: body.directorMode || 'auto',
-              brollNames
+              brollNames,
+              videoTitle: editTitle
             });
             directorStoryboard = dirPlan?.plan?.storyboard || dirPlan?.storyboard || null;
+            if (!editEntity && dirPlan?.plan?.coreEntity) editEntity = dirPlan.plan.coreEntity;
             if (!autoHook && dirPlan?.plan?.hookTitle) autoHook = dirPlan.plan.hookTitle;
           } catch (_) {}
         }
@@ -927,8 +951,8 @@ const server = http.createServer(async (req, res) => {
           motionStyle: body.motionStyle || 'none',
           backdropTheme: body.backdropTheme || 'dark_clean',
           vignette: Boolean(body.vignette),
-          noiseDb: Number(body.noiseDb) || -32,
-          minSilenceSec: Number(body.minSilenceSec) || 0.5,
+          noiseDb: Number(body.noiseDb) || -37,
+          minSilenceSec: Number(body.minSilenceSec) || 0.72,
           speed: Number(body.speed) || 1.0,
           colorBoost: body.colorBoost !== false,
           brightness: Number(body.brightness) || 0,
@@ -939,14 +963,16 @@ const server = http.createServer(async (req, res) => {
           autoSubtitles: body.autoSubtitles !== false,
           manualSubtitlesText: manualSubText,
           subSegmentsOverride: Array.isArray(body.subSegmentsOverride) ? body.subSegmentsOverride : null,
-          subTheme: body.subTheme || 'classic_white',
+          subTheme: body.subTheme || 'tiktok_gold',
           subtitlePosition: body.subtitlePosition || 'bottom',
           titleAnim: body.titleAnim || 'pop_bounce',
           stickerBadge: body.stickerBadge || 'none',
           hookText: autoHook,
           watermarkText: body.watermarkText || '',
+          videoTitle: editTitle,
+          coreEntity: editEntity,
           bgmPath,
-          bgmVolume: Number(body.bgmVolume) || 0.16,
+          bgmVolume: Number(body.bgmVolume) || 0.12,
           voiceVolume: Number(body.voiceVolume) || 1.05,
           voiceoverPath,
           storyboard: directorStoryboard,

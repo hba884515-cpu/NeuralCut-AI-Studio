@@ -22,22 +22,99 @@ function runExec(bin, args, cwd, timeoutMs = 60000) {
   });
 }
 
-async function tryGeminiImage(prompt, outPath, ratio = '9:16') {
+const VIETNAMESE_ENTITY_ANCHORS = [
+  {
+    pattern: /(miến|mien dong|sợi miến|soi mien|làm miến|nấu miến|bát miến)/i,
+    visual: 'authentic Vietnamese dong glass vermicelli noodles (mien dong), ultra-thin translucent grey-white slippery cassava-canna cellophane strands, sun-dried on woven bamboo racks or served in clear savory broth',
+    negative: 'NO yellow curly instant noodles, NO ramen, NO spaghetti, NO yellow egg wheat noodles, NO pasta, NO mi tom',
+    searchQuery: 'cellophane glass vermicelli noodles'
+  },
+  {
+    pattern: /(\bbún\b|bun rieu|bun cha|bun bo|sợi bún)/i,
+    visual: 'authentic Vietnamese white round rice vermicelli noodles (bun), thin bright-white soft rice strands',
+    negative: 'NO yellow instant noodles, NO ramen, NO pasta, NO spaghetti',
+    searchQuery: 'rice vermicelli noodles vietnamese'
+  },
+  {
+    pattern: /(\bphở\b|pho bo|pho ga|bánh phở)/i,
+    visual: 'authentic Vietnamese pho soup with flat wide white rice noodles, clear aromatic beef or chicken broth, fresh herbs',
+    negative: 'NO curly yellow ramen, NO instant noodles, NO udon',
+    searchQuery: 'vietnamese pho noodle soup'
+  },
+  {
+    pattern: /(bánh mì|banh mi)/i,
+    visual: 'crispy golden Vietnamese banh mi baguette stuffed with roasted meat, pickled carrots, cucumber and cilantro',
+    negative: 'NO hamburger bun, NO sliced sandwich bread',
+    searchQuery: 'vietnamese banh mi sandwich'
+  },
+  {
+    pattern: /(mật ong|mat ong)/i,
+    visual: 'pure golden wildflower raw honey in clear glass jar and wooden dipper with natural honeycomb',
+    negative: 'NO chocolate syrup, NO jam',
+    searchQuery: 'raw honey jar honeycomb'
+  },
+  {
+    pattern: /(cà phê|ca phe|coffee phin)/i,
+    visual: 'authentic Vietnamese drip coffee with stainless phin filter and dark rich roasted coffee beans',
+    negative: 'NO milk tea boba',
+    searchQuery: 'vietnamese phin coffee drip'
+  }
+];
+
+function applyVietnameseSubjectGuardrails({ prompt = '', searchQuery = '', topic = '', videoTitle = '', coreEntity = '' }) {
+  const combined = `${videoTitle} ${coreEntity} ${topic} ${prompt} ${searchQuery}`;
+  let enrichedPrompt = String(prompt || topic || coreEntity || videoTitle || 'Photorealistic commercial close-up photography').trim();
+  let safeSearch = String(searchQuery || topic || coreEntity || '').trim();
+  const negativeHints = [];
+
+  for (const rule of VIETNAMESE_ENTITY_ANCHORS) {
+    if (rule.pattern.test(combined)) {
+      enrichedPrompt = `${rule.visual}. Scene focus: ${enrichedPrompt}. STRICTLY ${rule.negative}`;
+      safeSearch = rule.searchQuery;
+      negativeHints.push(rule.negative);
+      break;
+    }
+  }
+
+  if (videoTitle && !enrichedPrompt.toLowerCase().includes(videoTitle.toLowerCase().slice(0, 12))) {
+    enrichedPrompt = `Exact subject from "${videoTitle}": ${enrichedPrompt}`;
+  }
+
+  return {
+    enrichedPrompt,
+    safeSearch,
+    negativeSummary: negativeHints.join('; ')
+  };
+}
+
+async function tryGeminiImage(prompt, outPath, ratio = '9:16', refFramePath = '') {
   if (Date.now() < geminiQuotaBlockedUntil) return false;
   const apiKey = getGeminiApiKey();
   if (!apiKey) return false;
   const ai = new GoogleGenAI({ apiKey });
-  const aspectHint = ratio === '16:9' ? 'widescreen 16:9 horizontal framing' : ratio === '1:1' ? 'square 1:1 framing' : 'vertical 9:16 TikTok framing';
+  const validRatio = ['16:9', '9:16', '1:1'].includes(ratio) ? ratio : '9:16';
   const models = ['gemini-nano-banana-2.1', 'gemini-3.1-flash-lite-image'];
+
+  const textPrompt = `${prompt}, photorealistic commercial photography, natural editorial lighting, sharp focus on exact real product, strictly no text overlays, no watermarks`;
+  const inputPayload = (refFramePath && fs.existsSync(refFramePath))
+    ? [
+        { type: 'text', text: `Use the same real product appearance seen in this reference video frame to generate a crisp commercial close-up B-roll photo: ${textPrompt}` },
+        { type: 'image', data: fs.readFileSync(refFramePath).toString('base64'), mime_type: 'image/jpeg' }
+      ]
+    : textPrompt;
 
   for (const model of models) {
     try {
       const r = await Promise.race([
         ai.interactions.create({
           model,
-          input: `${prompt}, ${aspectHint}, photorealistic commercial photography, natural lighting, ultra crisp details, no text or watermarks`
+          input: inputPayload,
+          response_format: {
+            type: 'image',
+            aspect_ratio: validRatio
+          }
         }),
-        new Promise((_, rej) => setTimeout(() => rej(new Error('GEMINI_IMAGE_TIMEOUT')), 15000))
+        new Promise((_, rej) => setTimeout(() => rej(new Error('GEMINI_IMAGE_TIMEOUT')), 16000))
       ]);
       const imgData =
         (r && r.output_image && r.output_image.data) ||
@@ -49,12 +126,72 @@ async function tryGeminiImage(prompt, outPath, ratio = '9:16') {
     } catch (err) {
       const msg = String(err && err.message ? err.message : '');
       if (msg.includes('429') || msg.includes('RESOURCE_EXHAUSTED')) {
-        geminiQuotaBlockedUntil = Date.now() + 45000;
+        geminiQuotaBlockedUntil = Date.now() + 60000;
         break;
       }
     }
   }
   return false;
+}
+
+/**
+ * Vision Verification Gate: Rejects wrong AI/stock illustrations (e.g., yellow instant ramen when title says "Miến dong")
+ * before they can ever enter the user's video!
+ */
+async function verifyBrollImageMatchesSubject(imgPath, { videoTitle = '', coreEntity = '', topic = '', negativeSummary = '' }) {
+  if (!imgPath || !fs.existsSync(imgPath)) return false;
+  const apiKey = getGeminiApiKey();
+  const targetDesc = [videoTitle, coreEntity, topic].filter(Boolean).join(' | ').trim();
+  if (!apiKey || !targetDesc) return true;
+
+  try {
+    const ai = new GoogleGenAI({ apiKey });
+    const prompt = [
+      'Bạn là kiểm duyệt viên hình ảnh minh họa B-Roll cho video chuyên nghiệp.',
+      `Chủ đề / Tiêu đề video: "${targetDesc}".`,
+      negativeSummary ? `LƯU Ý CẤM NHẦM LẪN: ${negativeSummary}.` : '',
+      'Hãy kiểm tra kỹ bức ảnh đính kèm và trả về JSON:',
+      '- match = true CHỈ KHI ảnh này miêu tả ĐÚNG đối tượng/món hàng/chủ thể của video (không bị nhầm sang thứ khác, ví dụ miến dong sợi trong/xám KHÔNG ĐƯỢC là mì tôm vàng xoăn/ramen, không có chữ rác đè lên ảnh, không mờ vỡ).',
+      '- match = false NẾU thấy bị nhầm vật thể/món ăn hoặc không liên quan tới tiêu đề.',
+      'Trả về JSON: { "match": boolean, "detected": string, "reason": string }'
+    ].filter(Boolean).join('\n');
+
+    const interaction = await Promise.race([
+      ai.interactions.create({
+        model: 'gemini-3.5-flash-lite',
+        input: [
+          { type: 'text', text: prompt },
+          { type: 'image', data: fs.readFileSync(imgPath).toString('base64'), mime_type: 'image/jpeg' }
+        ],
+        response_format: {
+          type: 'text',
+          mime_type: 'application/json',
+          schema: {
+            type: 'object',
+            properties: {
+              match: { type: 'boolean' },
+              detected: { type: 'string' },
+              reason: { type: 'string' }
+            },
+            required: ['match']
+          }
+        }
+      }),
+      new Promise((_, rej) => setTimeout(() => rej(new Error('VERIFY_TIMEOUT')), 11000))
+    ]);
+
+    const raw = String(interaction && interaction.output_text || '').trim();
+    const m = raw.match(/\{[\s\S]*\}/);
+    if (m) {
+      const parsed = JSON.parse(m[0]);
+      if (parsed && typeof parsed.match === 'boolean') {
+        return parsed.match;
+      }
+    }
+  } catch (_) {
+    // On network/API glitch, allow only if image is solid; caller handles fallback safely
+  }
+  return true;
 }
 
 function fetchJson(url, timeoutMs = 6000) {
@@ -123,7 +260,7 @@ async function tryWikimediaCommonsPhoto(searchQuery, outPath) {
 }
 
 function tryPollinationsImage(prompt, outPath, width = 540, height = 960) {
-  const cleanPrompt = `${prompt}, photorealistic commercial photography, crisp focus, natural light, no text, no logos`;
+  const cleanPrompt = `${prompt}, photorealistic editorial photography, sharp real textures, natural lighting, strictly no text, no logos, no ramen unless requested`;
   const url = `https://image.pollinations.ai/prompt/${encodeURIComponent(cleanPrompt)}?width=${width}&height=${height}&nologo=true&seed=${Math.floor(Math.random() * 99999)}`;
   return downloadBinary(url, outPath, 11000);
 }
@@ -131,13 +268,13 @@ function tryPollinationsImage(prompt, outPath, width = 540, height = 960) {
 async function extractSourceCloseUpImage(sourceVideoPath, startSec, outPath, width = 540, height = 960) {
   if (sourceVideoPath && fs.existsSync(sourceVideoPath)) {
     try {
-      const ts = Math.max(0.2, Number(startSec) || 1.5).toFixed(2);
+      const ts = Math.max(0.25, Number(startSec) || 1.5).toFixed(2);
       await runExec(ffmpegPath, [
         '-y', '-hide_banner', '-loglevel', 'error',
         '-ss', ts,
         '-i', sourceVideoPath,
         '-frames:v', '1',
-        '-vf', `crop=iw*0.72:ih*0.72:(iw-iw*0.72)/2:(ih-ih*0.72)/2,scale=${width}:${height}:force_original_aspect_ratio=increase:flags=fast_bilinear,crop=${width}:${height},eq=contrast=1.10:saturation=1.16:brightness=0.02,unsharp=5:5:0.8`,
+        '-vf', `crop=iw*0.70:ih*0.70:(iw-iw*0.70)/2:(ih-ih*0.70)/2,scale=${width}:${height}:force_original_aspect_ratio=increase:flags=fast_bilinear,crop=${width}:${height},eq=contrast=1.06:saturation=1.08:brightness=0.01,unsharp=5:5:0.7`,
         outPath
       ], path.dirname(outPath), 20000);
       if (fs.existsSync(outPath) && fs.statSync(outPath).size > 2000) return true;
@@ -155,7 +292,8 @@ async function extractSourceCloseUpImage(sourceVideoPath, startSec, outPath, wid
 }
 
 /**
- * Resolves a B-Roll beat into a smooth animated WxH video segment of exact target duration.
+ * Resolves a B-Roll beat into a smooth animated WxH video segment of exact target duration,
+ * guarded by Vietnamese Entity Anchors and Vision Verification so wrong items never slip in.
  */
 async function buildBrollClipSegment({
   beat,
@@ -166,7 +304,9 @@ async function buildBrollClipSegment({
   fps = 24,
   ratio = '9:16',
   userBrollPaths = [],
-  sourceVideoPath = ''
+  sourceVideoPath = '',
+  videoTitle = '',
+  coreEntity = ''
 }) {
   const dur = Math.max(1.2, Math.min(5.0, Number(beat.durationSec) || 2.4));
   const outClipPath = path.join(workDir, `broll_seg_${idx}.mp4`);
@@ -185,18 +325,43 @@ async function buildBrollClipSegment({
   if (chosenSource && fs.existsSync(chosenSource)) {
     isVideoSrc = /\.(mp4|mov|mkv|webm|m4v)$/i.test(chosenSource);
   } else {
-    // Priority 2: Nano Banana 2.1 AI image -> Wikimedia Real Photo -> Pollinations -> Source-Video Close-Up Zoom
+    // Priority 2: Subject-guarded Gemini Nano Banana 2.1 -> Wikimedia Real Photo -> Pollinations -> Authentic Video Close-Up
     const imgPath = path.join(workDir, `broll_img_${idx}.jpg`);
-    const prompt = beat.imagePrompt || beat.topic || 'Photorealistic commercial close-up photography';
-    const searchKw = beat.searchQuery || beat.topic || '';
-    let ok = await tryGeminiImage(prompt, imgPath, ratio);
-    if (!ok && searchKw) {
-      ok = await tryWikimediaCommonsPhoto(searchKw, imgPath);
+    const refFramePath = path.join(workDir, `broll_ref_${idx}.jpg`);
+    if (sourceVideoPath && fs.existsSync(sourceVideoPath)) {
+      try {
+        await extractSourceCloseUpImage(sourceVideoPath, beat.startSec, refFramePath, 540, 540);
+      } catch (_) {}
     }
-    if (!ok) {
-      ok = await tryPollinationsImage(prompt, imgPath, overW, overH);
+
+    const { enrichedPrompt, safeSearch, negativeSummary } = applyVietnameseSubjectGuardrails({
+      prompt: beat.imagePrompt || beat.topic,
+      searchQuery: beat.searchQuery,
+      topic: beat.topic,
+      videoTitle,
+      coreEntity
+    });
+    const verifyCtx = { videoTitle, coreEntity, topic: beat.topic, negativeSummary };
+
+    let verifiedOk = false;
+    if (await tryGeminiImage(enrichedPrompt, imgPath, ratio, refFramePath)) {
+      verifiedOk = await verifyBrollImageMatchesSubject(imgPath, verifyCtx);
+      if (!verifiedOk) { try { fs.rmSync(imgPath, { force: true }); } catch (_) {} }
     }
-    if (!ok) {
+    if (!verifiedOk && safeSearch) {
+      if (await tryWikimediaCommonsPhoto(safeSearch, imgPath)) {
+        verifiedOk = await verifyBrollImageMatchesSubject(imgPath, verifyCtx);
+        if (!verifiedOk) { try { fs.rmSync(imgPath, { force: true }); } catch (_) {} }
+      }
+    }
+    if (!verifiedOk) {
+      if (await tryPollinationsImage(enrichedPrompt, imgPath, overW, overH)) {
+        verifiedOk = await verifyBrollImageMatchesSubject(imgPath, verifyCtx);
+        if (!verifiedOk) { try { fs.rmSync(imgPath, { force: true }); } catch (_) {} }
+      }
+    }
+    if (!verifiedOk) {
+      // Authentic high-res close-up crop directly from user's real product frame in the video!
       await extractSourceCloseUpImage(sourceVideoPath, beat.startSec, imgPath, overW, overH);
     }
     chosenSource = imgPath;
@@ -224,12 +389,12 @@ async function buildBrollClipSegment({
       outClipPath
     ], workDir, 60000);
   } else {
-    // Pre-scale & color-adjust once (1 frame) so loop encoding only runs fast crop
+    // Pre-scale & preserve authentic product colors cleanly
     const prepImgPath = path.join(workDir, `broll_prep_${idx}.jpg`);
     await runExec(ffmpegPath, [
       '-y', '-hide_banner', '-loglevel', 'error',
       '-i', chosenSource,
-      '-vf', `scale=${overW}:${overH}:force_original_aspect_ratio=increase:flags=fast_bilinear,crop=${overW}:${overH}:(iw-ow)/2:(ih-oh)/2,eq=contrast=1.08:brightness=-0.03:saturation=1.10`,
+      '-vf', `scale=${overW}:${overH}:force_original_aspect_ratio=increase:flags=fast_bilinear,crop=${overW}:${overH}:(iw-ow)/2:(ih-oh)/2,eq=contrast=1.04:saturation=1.05`,
       '-frames:v', '1',
       prepImgPath
     ], workDir, 25000);

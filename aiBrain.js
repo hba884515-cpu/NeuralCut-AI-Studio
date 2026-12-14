@@ -34,32 +34,32 @@ function parseJsonLoose(rawText) {
  */
 async function ensureBuiltInBgms(bgmDir) {
   if (!fs.existsSync(bgmDir)) fs.mkdirSync(bgmDir, { recursive: true });
-  const versionFlag = path.join(bgmDir, '.bgm_v2');
+  const versionFlag = path.join(bgmDir, '.bgm_v3');
   const needsUpgrade = !fs.existsSync(versionFlag);
 
   const specs = [
     {
       name: 'hot_trend_beat.mp3',
-      // Warm rhythmic electronic pop chord progression (Am - F - C - G) with soft bass pulse
-      expr: '0.13*sin(2*PI*110*t)*exp(-3.5*mod(t,0.5))+0.09*sin(2*PI*220*t)*(0.55+0.45*sin(2*PI*2*t))+0.07*sin(2*PI*261.63*t)+0.06*sin(2*PI*329.63*t)*(0.6+0.4*sin(2*PI*4*t))',
+      // Warm soft lo-fi chord bed (Am7 -> Fmaj7 feel)
+      expr: '0.07*sin(2*PI*110*t)*(0.75+0.25*sin(2*PI*1*t))+0.05*sin(2*PI*220*t)+0.04*sin(2*PI*261.63*t)',
       dur: 24
     },
     {
       name: 'cyber_ai_pulse.mp3',
-      // Smooth futuristic ambient pad (F#m9 shimmer)
-      expr: '0.11*sin(2*PI*185.00*t)+0.09*sin(2*PI*277.18*t)*(0.65+0.35*sin(2*PI*0.75*t))+0.07*sin(2*PI*369.99*t)+0.05*sin(2*PI*440.00*t)*(0.5+0.5*sin(2*PI*1.5*t))',
+      // Soft ambient pad
+      expr: '0.06*sin(2*PI*146.83*t)+0.05*sin(2*PI*220.00*t)*(0.75+0.25*sin(2*PI*0.5*t))+0.04*sin(2*PI*293.66*t)',
       dur: 24
     },
     {
       name: 'chill_education.mp3',
-      // Gentle soft Rhodes lo-fi pad (Cmaj9 calm background)
-      expr: '0.11*sin(2*PI*196.00*t)+0.09*sin(2*PI*261.63*t)+0.07*sin(2*PI*329.63*t)*(0.75+0.25*sin(2*PI*0.5*t))+0.05*sin(2*PI*392.00*t)',
+      // Gentle warm Rhodes cushion (Cmaj9 soft)
+      expr: '0.06*sin(2*PI*130.81*t)+0.05*sin(2*PI*196.00*t)+0.04*sin(2*PI*246.94*t)*(0.8+0.2*sin(2*PI*0.4*t))',
       dur: 24
     },
     {
       name: 'acoustic_warm.mp3',
-      // Cozy warm storytelling / culinary / lifestyle harmonic bed (G - D - Em - C warm pad)
-      expr: '0.11*sin(2*PI*196.00*t)+0.08*sin(2*PI*246.94*t)*(0.7+0.3*sin(2*PI*0.5*t))+0.07*sin(2*PI*293.66*t)+0.05*sin(2*PI*392.00*t)*(0.65+0.35*sin(2*PI*0.25*t))',
+      // Cozy soft storytelling warmth
+      expr: '0.06*sin(2*PI*146.83*t)+0.05*sin(2*PI*196.00*t)*(0.8+0.2*sin(2*PI*0.4*t))+0.04*sin(2*PI*246.94*t)',
       dur: 24
     }
   ];
@@ -72,7 +72,7 @@ async function ensureBuiltInBgms(bgmDir) {
         '-y',
         '-f', 'lavfi',
         '-i', `aevalsrc=${spec.expr}:s=44100:d=${spec.dur}`,
-        '-af', 'lowpass=f=1850,highpass=f=70,afade=t=in:st=0:d=0.6,afade=t=out:st=23.2:d=0.8',
+        '-af', 'lowpass=f=880,highpass=f=85,afade=t=in:st=0:d=0.9,afade=t=out:st=23.0:d=1.0',
         '-c:a', 'libmp3lame',
         '-b:a', '128k',
         outPath
@@ -81,7 +81,7 @@ async function ensureBuiltInBgms(bgmDir) {
       // Ignore optional built-in BGM failure
     }
   }
-  try { fs.writeFileSync(versionFlag, 'v2', 'utf8'); } catch (_) {}
+  try { fs.writeFileSync(versionFlag, 'v3', 'utf8'); } catch (_) {}
 }
 
 /**
@@ -263,29 +263,32 @@ function normalizeStoryboardBeats(rawBeats, rawCallouts, probe, directorMode, de
   brollBeats = nonOverlapping.slice(0, 3);
 
   if (brollBeats.length === 0 && !isImage && needsBroll !== false) {
+    const leadTrans = mode === 'montage_fast' ? 'zoom' : 'fade';
     if (dur >= 24) {
       brollBeats = [
         {
           startSec: +(dur * 0.22).toFixed(2),
-          durationSec: 2.4,
-          topic: 'Cảnh minh họa bối cảnh chính',
-          imagePrompt: `${detectedSubject}, cinematic commercial visual, ultra crisp`,
-          calloutTop: 'ĐIỂM NHẤN',
-          calloutGold: 'NỔI BẬT',
+          durationSec: 2.3,
+          topic: `Cận cảnh ${detectedSubject || 'sản phẩm chính'}`,
+          imagePrompt: `${detectedSubject}, authentic close-up commercial food or product photography, natural lighting, crisp real texture`,
+          searchQuery: detectedSubject || '',
+          calloutTop: 'CẬN CẢNH',
+          calloutGold: 'CHÂN THỰC',
           layout: mode === 'pip_expert' ? 'pip_corner' : 'fullscreen',
-          transitionIn: 'zoom',
-          transitionOut: 'whip_pan',
+          transitionIn: leadTrans,
+          transitionOut: 'fade',
           userAssetIndex: 0
         },
         {
           startSec: +(dur * 0.56).toFixed(2),
-          durationSec: 2.5,
-          topic: 'Minh họa giá trị & chi tiết',
-          imagePrompt: `${detectedSubject}, close up luxury studio visual with glowing lighting`,
-          calloutTop: 'GIÁ TRỊ',
-          calloutGold: 'CHUYÊN NGHIỆP',
+          durationSec: 2.3,
+          topic: `Chi tiết chất lượng ${detectedSubject || 'thực tế'}`,
+          imagePrompt: `${detectedSubject}, real hand-crafted detail view, warm natural editorial light, ultra crisp`,
+          searchQuery: detectedSubject || '',
+          calloutTop: 'CHẤT LƯỢNG',
+          calloutGold: 'TỰ NHIÊN',
           layout: mode === 'pip_expert' ? 'pip_corner' : 'fullscreen',
-          transitionIn: 'whip_pan',
+          transitionIn: leadTrans,
           transitionOut: 'fade',
           userAssetIndex: 1
         }
@@ -295,12 +298,13 @@ function normalizeStoryboardBeats(rawBeats, rawCallouts, probe, directorMode, de
         {
           startSec: +(dur * 0.34).toFixed(2),
           durationSec: +(Math.min(2.2, dur * 0.30)).toFixed(2),
-          topic: 'Minh họa điểm nhấn',
-          imagePrompt: `${detectedSubject}, sleek commercial visual, glowing futuristic details`,
-          calloutTop: 'TRỌNG TÂM',
-          calloutGold: 'NỔI BẬT',
+          topic: `Cận cảnh ${detectedSubject || 'điểm nhấn'}`,
+          imagePrompt: `${detectedSubject}, authentic commercial close-up photography, natural light, real product texture`,
+          searchQuery: detectedSubject || '',
+          calloutTop: 'ĐIỂM NHẤN',
+          calloutGold: 'CHỦ ĐỀ CHÍNH',
           layout: mode === 'pip_expert' ? 'pip_corner' : 'fullscreen',
-          transitionIn: 'zoom',
+          transitionIn: leadTrans,
           transitionOut: 'fade',
           userAssetIndex: 0
         }
@@ -379,7 +383,7 @@ function normalizeStoryboardBeats(rawBeats, rawCallouts, probe, directorMode, de
   };
 }
 
-function buildFallbackBrainPlan({ probe, silenceInfo, isImage, directorMode = 'auto' }) {
+function buildFallbackBrainPlan({ probe, silenceInfo, isImage, directorMode = 'auto', videoTitle = '' }) {
   const portrait = (probe.height || 0) >= (probe.width || 0);
   const ratio = portrait ? '9:16' : '16:9';
   const hasSpeech = Boolean(probe.hasAudio && !isImage);
@@ -387,78 +391,84 @@ function buildFallbackBrainPlan({ probe, silenceInfo, isImage, directorMode = 'a
     ? directorMode
     : (hasSpeech ? 'review_broll' : 'montage_fast');
 
-  const effectPreset = portrait ? 'commercial' : 'cinematic';
-  const transitionStyle = resolvedDirector === 'montage_fast' ? 'whip_pan' : (portrait ? 'zoom' : 'fade');
-  const secondaryTransition = portrait ? 'match_cut' : 'none';
-  const recommendedTransitionMood = resolvedDirector === 'montage_fast' ? 'dynamic' : (portrait ? 'balanced' : 'gentle');
-  const videoEffect = isImage ? 'lens_flare' : portrait ? 'sharpen' : 'film_grain';
-  const titleAnim = portrait ? 'pop_bounce' : 'fade_smooth';
-  const stickerBadge = portrait ? 'hot_trend' : 'none';
-  const detectedSubject = isImage ? 'Ảnh sản phẩm / Chủ thể tĩnh' : 'Video bán hàng / Nội dung thực tế';
+  const cleanTitle = String(videoTitle || '').trim();
+  const effectPreset = 'warm';
+  const transitionStyle = resolvedDirector === 'montage_fast' ? 'zoom' : 'fade';
+  const secondaryTransition = 'none';
+  const recommendedTransitionMood = resolvedDirector === 'montage_fast' ? 'dynamic' : 'gentle';
+  const videoEffect = 'none';
+  const titleAnim = 'pop_bounce';
+  const stickerBadge = 'none';
+  const detectedSubject = cleanTitle || (isImage ? 'Ảnh sản phẩm thực tế' : 'Video thực tế / Bán hàng');
+  const coreEntity = cleanTitle || detectedSubject;
+  // Rule: Better NO background music than mismatched synthetic BGM on live spoken videos!
   const needsBgm = !hasSpeech;
-  const bgmMood = hasSpeech ? 'acoustic_warm.mp3' : 'hot_trend_beat.mp3';
+  const bgmMood = needsBgm ? 'acoustic_warm.mp3' : '';
   const needsBroll = !isImage && (probe.durationSec >= 5);
-  const sb = normalizeStoryboardBeats([], [], probe, resolvedDirector, detectedSubject, isImage, needsBroll);
+  const sb = normalizeStoryboardBeats([], [], probe, resolvedDirector, coreEntity, isImage, needsBroll);
+  const hookTitle = cleanTitle ? cleanTitle.slice(0, 48) : (hasSpeech ? 'Chia Sẻ Thực Tế Đáng Chú Ý' : 'Cận Cảnh Chi Tiết Nổi Bật');
 
   return {
     category: 'product_sales',
-    categoryLabel: hasSpeech ? 'Review / Bán Hàng Có Minh Họa' : 'Montage Sản Phẩm Nhịp Nhanh',
+    categoryLabel: hasSpeech ? 'Review / Bán Hàng Thực Tế' : 'Montage Sản Phẩm Nhịp Nhanh',
+    videoTitle: cleanTitle || hookTitle,
     detectedSubject,
+    coreEntity,
     confidence: 84,
     hasSpeech,
     hasExistingMusic: false,
     needsBgm,
     bgmReason: hasSpeech
-      ? 'Video có giọng nói mộc — AI giữ tiếng nói rõ và gợi ý Tắt nhạc hoặc chỉ lót nền nhẹ Acoustic Warm (tự giảm âm khi nói).'
-      : 'Video không có thoại — Cần nhạc nền bắt nhịp để tăng sức hút và giữ nhịp chuyển cảnh.',
+      ? 'Video có giọng nói / âm thanh thật — Bộ Não ưu tiên Tắt nhạc nền để giữ tiếng sạch tự nhiên, tránh lệch tông.'
+      : 'Video không có thoại — Chèn nhạc nền nhẹ Acoustic Warm để giữ nhịp.',
     needsBroll,
     brollReason: needsBroll
-      ? `Video dài ${probe.durationSec}s dễ bị một góc máy — chèn ${sb.brollBeats.length} điểm B-Roll cận cảnh đúng nội dung.`
-      : 'Ảnh tĩnh / video quá ngắn, dùng chuyển động cận cảnh mượt thay vì chèn B-Roll rời.',
+      ? `Video dài ${probe.durationSec}s — chèn ${sb.brollBeats.length} điểm cận cảnh đúng chủ đề "${detectedSubject}".`
+      : 'Ảnh tĩnh / video ngắn — giữ nguyên mạch hình mượt mà.',
     recommendedTransitionMood,
     transitionAdvice: recommendedTransitionMood === 'dynamic'
-      ? 'Chuyển cảnh mạnh (Whip Pan / Zoom) phù hợp video giới thiệu nhanh.'
-      : 'Chuyển cảnh mượt (Zoom / Fade) tránh gây rối mắt người xem.',
+      ? 'Chuyển cảnh Zoom mượt tạo nhịp hiện đại.'
+      : 'Chuyển cảnh Fade êm tự nhiên, không gây rối mắt hay lệch mạch.',
     directorMode: resolvedDirector,
-    simplicityScoreBefore: 3.4,
-    proScoreAfter: 9.1,
-    simplicityAudit: 'Video gốc chỉ có 1 góc máy tĩnh xuyên suốt, chưa có ảnh minh họa B-Roll, chữ nhấn từ khóa hay hiệu ứng âm thanh SFX.',
+    simplicityScoreBefore: 3.6,
+    proScoreAfter: 9.2,
+    simplicityAudit: 'Video gốc có một góc máy liên tục — bổ sung cận cảnh đúng chủ đề, chữ hiện đại tinh gọn và giữ âm thanh thật sạch sẽ.',
     recommendedRatio: ratio,
     ratioReason: portrait
       ? 'Video có khung dọc tự nhiên, khuyến nghị 9:16 chuẩn TikTok & Reels.'
-      : 'Video có khung ngang, khuyến nghị 16:9 chuẩn YouTube hoặc 9:16 blur nếu đăng TikTok.',
+      : 'Video có khung ngang, khuyến nghị 16:9 chuẩn YouTube hoặc 9:16 nếu đăng TikTok.',
     recommendedStyle: portrait ? 'tiktok_viral' : 'cinematic_tech',
     effectPreset,
     transitionStyle,
     secondaryTransition,
     videoEffect,
-    motionStyle: isImage ? 'smooth_ken_burns' : 'pulse_zoom',
-    backdropTheme: portrait ? 'cyber_neon' : 'dark_clean',
+    motionStyle: isImage ? 'smooth_ken_burns' : 'none',
+    backdropTheme: 'dark_clean',
     frameStyle: 'blur_fit',
-    speed: hasSpeech ? 1.0 : 1.05,
-    subTheme: 'neon_cyan',
+    speed: 1.0,
+    subTheme: 'tiktok_gold',
     titleAnim,
     stickerBadge,
-    logoEndCard: resolvedDirector === 'montage_fast',
-    effectReasoning: `Chế độ Đạo Diễn ${resolvedDirector}: chèn ${sb.brollBeats.length} cảnh minh họa B-Roll + ${sb.punchInBeats.length} nhịp Punch-In + ${sb.sfxCues.length} điểm âm thanh SFX.`,
-    hookTitle: 'Nổi Bật Điểm Nhấn Ngay Hôm Nay',
-    socialCaption: 'Video được dựng bởi Đạo Diễn Bộ Não NeuralCut AI Studio #NeuralCutAI #AutoEdit',
+    logoEndCard: false,
+    effectReasoning: `Đạo Diễn ${resolvedDirector}: giữ âm thanh sạch, chuyển cảnh ${transitionStyle} nhẹ nhàng, chèn ${sb.brollBeats.length} cảnh cận khớp "${detectedSubject}".`,
+    hookTitle,
+    socialCaption: `${hookTitle} #NeuralCutAI #Editorial2026`,
     bgmMood,
     needsVoiceover: !hasSpeech,
     voiceoverReason: hasSpeech
-      ? 'Video đã có âm thanh/giọng nói gốc, giữ nguyên lời nói chuẩn nhịp và ghép B-Roll đồng bộ.'
-      : 'Video chưa có lời thoại — Khuyến nghị thêm giọng đọc AI tiếng Việt để giữ chân người xem.',
+      ? 'Video đã có âm thanh/giọng nói gốc — giữ trọn lời nói, không chèn giọng đè.'
+      : 'Video chưa có lời thoại — Có thể thêm giọng đọc AI tiếng Việt nếu cần.',
     voiceoverScript: hasSpeech
       ? ''
-      : 'Khám phá điểm nhấn nổi bật ngay hôm nay, thiết kế ấn tượng và tối ưu trải nghiệm cho bạn.',
+      : `${hookTitle} — chi tiết chân thực và rõ nét từng khoảnh khắc.`,
+    cutSegments: [],
     segments: [],
     storyboard: sb,
     reasoningSteps: [
-      `Đánh giá độ đơn điệu gốc: 3.4/10 (${probe.width}x${probe.height}, ${probe.durationSec}s) -> Nâng cấp lên 9.1/10.`,
-      `Đo lường âm thanh: ${hasSpeech ? 'Có giọng nói -> giữ tốc độ 1.0x để không lệch khẩu hình/SFX' : 'Không thoại -> ghép nhạc nhịp'} .`,
-      `Chọn chế độ Đạo Diễn [${resolvedDirector}] với ${sb.brollBeats.length} điểm chèn minh họa B-Roll + quay lại cảnh chính.`,
-      `Thêm ${sb.punchInBeats.length} nhịp Punch-In & ${sb.keywordCallouts.length} thẻ chữ Vàng-Trắng nổi bật.`,
-      `Đồng bộ ${sb.sfxCues.length} điểm âm thanh SFX (Impact, Whoosh, Pop) khớp chuyển cảnh.`
+      `Khóa chặt chủ thể theo tiêu đề: "${detectedSubject}".`,
+      `Đo lường âm thanh: ${hasSpeech ? 'Có giọng nói -> Tắt nhạc nền tự động để tránh lệch nhạc, giữ tốc độ 1.0x' : 'Video câm -> lót nền nhẹ'}.`,
+      `Áp dụng chuyển cảnh ${transitionStyle} êm, không lạm dụng hiệu ứng gây nhiễu.`,
+      `Kiểm duyệt minh họa & tạo typography hiện đại Be Vietnam Pro (2026).`
     ]
   };
 }
@@ -467,9 +477,10 @@ function buildFallbackBrainPlan({ probe, silenceInfo, isImage, directorMode = 'a
  * Multimodal AI Brain Director: inspects video frames + audio, audits simplicity,
  * builds a full CapCut Storyboard (B-Roll cutaways, PiP, Punch-Ins, 2-tone Callouts, SFX).
  */
-async function measureAndPlanWithBrain({ inputPath, workDir, bgmDir = '', directorMode = 'auto', brollNames = [] }) {
+async function measureAndPlanWithBrain({ inputPath, workDir, bgmDir = '', directorMode = 'auto', brollNames = [], videoTitle = '' }) {
   if (!fs.existsSync(workDir)) fs.mkdirSync(workDir, { recursive: true });
   const isImage = /\.(png|jpe?g|webp)$/i.test(inputPath);
+  const cleanTitle = String(videoTitle || '').trim();
 
   let probe;
   if (isImage) {
@@ -497,7 +508,7 @@ async function measureAndPlanWithBrain({ inputPath, workDir, bgmDir = '', direct
 
   const apiKey = getGeminiApiKey();
   if (!apiKey) {
-    const fb = buildFallbackBrainPlan({ probe, silenceInfo, isImage, directorMode });
+    const fb = buildFallbackBrainPlan({ probe, silenceInfo, isImage, directorMode, videoTitle: cleanTitle });
     return { probe, silenceInfo, plan: fb, source: 'heuristic_no_key' };
   }
 
@@ -505,27 +516,36 @@ async function measureAndPlanWithBrain({ inputPath, workDir, bgmDir = '', direct
   const inputBlocks = [];
   const brollListText = Array.isArray(brollNames) && brollNames.length > 0
     ? `Người dùng có đính kèm ${brollNames.length} tệp minh họa riêng: ${brollNames.map((n, i) => `[${i}] ${n}`).join(', ')}. Hãy gán userAssetIndex phù hợp nếu khớp nội dung!`
-    : 'Người dùng chỉ nạp 1 video chính: hãy viết imagePrompt tiếng Anh cực kỳ sát thực tế & searchQuery (2-4 từ khóa tiếng Anh) để hệ thống vẽ/lấy đúng hình ảnh đang được nhắc tới!';
+    : 'Người dùng chỉ nạp 1 video chính: hãy viết imagePrompt tiếng Anh CỰC KỲ CHI TIẾT về chất liệu & hình dáng thực tế + searchQuery tiếng Anh chính xác!';
+
+  const titleRule = cleanTitle
+    ? `TIÊU ĐỀ / CHỦ ĐỀ BẮT BUỘC DO NGƯỜI DÙNG CHỐT: "${cleanTitle}". Mọi ý tưởng, phụ đề, text callout, và ảnh minh họa B-Roll PHẢI bám sát 100% đúng đối tượng trong tiêu đề này, KHÔNG ĐƯỢC LỆCH SANG MÓN KHÁC.`
+    : 'Hãy XEM KỸ khung hình và NGHE KỸ lời thoại để xác định ĐÚNG 100% tiêu đề/đối tượng chính của video (ví dụ: miến dong, phở, thời trang, mỹ phẩm...).';
 
   const prompt = [
-    'Bạn là ĐẠO DIỄN DỰNG VIDEO AI CHUYÊN NGHIỆP chuẩn CapCut Pro (xử lý thực tế bán hàng, ẩm thực, thời trang, review...).',
-    'Hãy XEM KỸ TỪNG KHUNG HÌNH và NGHE TỪNG CÂU NÓI + ÂM THANH GỐC của video để đo lường chính xác:',
+    'Bạn là ĐẠO DIỄN DỰNG VIDEO CON NGƯỜI CHUYÊN NGHIỆP (Editorial TikTok/Reels 2026) — dựng tinh tế, hiện đại, chuẩn từng chi tiết, TUYỆT ĐỐI KHÔNG RƯỜM RÀ HAY LỆCH TÔNG.',
+    titleRule,
     `Thông số video: ${probe.width}x${probe.height}, thời lượng ${probe.durationSec}s, hasAudio=${probe.hasAudio}, isImage=${isImage}. Chế độ đạo diễn yêu cầu: "${directorMode}".`,
     brollListText,
-    'QUY TẮC VÀNG ĐỂ KHÔNG BAO GIỜ BỊ LỆCH MINH HỌA HAY LỆCH NHẠC:',
-    '1. ĐO LƯỜNG NHẠC NỀN (needsBgm, hasExistingMusic, bgmReason, bgmMood):',
-    '   - Nghe kỹ âm thanh gốc: Nếu video ĐÃ CÓ nhạc nền sẵn hoặc tiếng ồn đường phố/nấu ăn/nói nhanh dày đặc, hãy cân nhắc đặt needsBgm=false (hoặc khuyến nghị chỉ dùng "acoustic_warm.mp3" / "chill_education.mp3" thật nhẹ) và giải thích rõ trong bgmReason.',
-    '   - bgmMood chọn trong: ["hot_trend_beat.mp3", "cyber_ai_pulse.mp3", "chill_education.mp3", "acoustic_warm.mp3"] ("acoustic_warm.mp3" hợp ẩm thực/đồ ăn/đời sống; "chill_education.mp3" hợp chia sẻ chuyên gia; "hot_trend_beat.mp3" hợp biến hình/montage; "cyber_ai_pulse.mp3" hợp công nghệ).',
-    '2. ĐO LƯỜNG MINH HỌA B-ROLL (needsBroll, brollReason, brollBeats):',
-    '   - CHỈ chèn minh họa khi thật sự giúp video hay hơn & PHẢI KHỚP CHÍNH XÁC ĐỐI TƯỢNG VÀ GIÂY NÓI! Ví dụ: người bán đang giới thiệu "sợi miến dong dai ngon" tại giây thứ 3.5 -> startSec=3.5, imagePrompt="Close-up appetizing bowl of Vietnamese glass noodles mien with glistening vermicelli strands, herbs, warm natural food lighting, ultra photorealistic commercial photography", searchQuery="vietnamese glass noodle vermicelli bowl", syncReason="Khớp câu nói giới thiệu sợi miến". Nếu nhắc tới "khách ăn khen ngon" tại giây thứ 8 -> hình minh họa phải là thực khách đang ăn gắp miến mỉm cười khen ngon!',
-    '   - TUYỆT ĐỐI KHÔNG dùng hình công nghệ/neon trừu tượng cho video đồ ăn, thời trang, đời sống.',
-    '   - Nếu video đã tự chuyển cảnh liên tục hoặc quá ngắn (<4.5s), đặt needsBroll=false và brollBeats=[].',
-    '3. CHUYỂN CẢNH PHÙ HỢP (recommendedTransitionMood, transitionStyle, transitionAdvice):',
-    '   - Chọn recommendedTransitionMood: "gentle" (nhẹ nhàng: fade/light_leak/smoothleft cho kể chuyện/ẩm thực/cảm xúc), "balanced" (cân bằng: zoom/blur cho chia sẻ/review), hoặc "dynamic" (mạnh mẽ: whip_pan/glitch/white_flash cho sản phẩm nhanh/biến hình). Chỉ dùng tối đa 1-2 kiểu xuyên suốt.',
-    '4. TỶ LỆ KHUNG HÌNH (recommendedRatio, ratioReason) & PHỤ ĐỀ (segments):',
-    '   - Ghi chính xác startSec và endSec từng câu thoại tiếng Việt trong segments để phụ đề, Callout và B-Roll không bị lệch.',
-    '   - Nếu hasSpeech=true, giữ speed=1.0 để giọng nói không bị méo hay lệch nhịp.',
-    'TRẢ VỀ ĐẦY ĐỦ JSON THEO SCHEMA.'
+    '6 NGUYÊN TẮC BẮT BUỘC ĐỂ EDIT ĐÚNG NHƯ CON NGƯỜI:',
+    '1. KHÓA CHẶT ĐỐI TƯỢNG CỐT LÕI (coreEntity) & MINH HỌA B-ROLL CHÍNH XÁC 100%:',
+    '   - Trích xuất coreEntity (vd: "miến dong Việt Nam - sợi trong/xám từ tinh bột dong riềng, KHÔNG phải mì tôm vàng").',
+    '   - Nếu video nói về MIẾN / MIẾN DONG: imagePrompt PHẢI mô tả "translucent grey-white thin Vietnamese dong glass vermicelli strands (mien dong), natural rustic culinary photography, STRICTLY NO yellow curly instant noodles, NO ramen, NO spaghetti, NO mi tom", searchQuery="cellophane glass vermicelli noodles".',
+    '   - Tuyệt đối KHÔNG dùng hình công nghệ/neon/trừu tượng hay món ăn khác cho video ẩm thực/bán hàng thực tế. Mỗi B-Roll đặt đúng giây mà lời nói nhắc tới chi tiết đó (syncReason).',
+    '2. NHẠC NỀN — THÀ KHÔNG CHO CÒN HƠN SAI (needsBgm, hasExistingMusic, bgmReason, bgmMood):',
+    '   - Nghe kỹ âm thanh gốc: Nếu video CÓ NGƯỜI NÓI / BÁN HÀNG / CHIA SẺ ĐỜI THỰC / ÂM THANH MÔI TRƯỜNG TỰ NHIÊN hoặc đã có nhạc sẵn -> ĐẶT `needsBgm = false`! Thà giữ âm thanh gốc trong trẻo sạch sẽ còn hơn ghép nhạc nền giả/lệch nhịp làm hỏng video.',
+    '   - Chỉ đặt `needsBgm = true` nếu video HOÀN TOÀN CÂM (không tiếng nói) hoặc video montage biến hình thuần nhạc.',
+    '3. CHUYỂN CẢNH & HIỆU ỨNG SẠCH, HIỆN ĐẠI (videoEffect, transitionStyle, recommendedTransitionMood):',
+    '   - Với video ẩm thực, bán hàng thực tế, review, đời sống: BẮT BUỘC dùng `videoEffect = "none"` (hoặc `"sharpen"` siêu nhẹ), `transitionStyle = "fade"` hoặc `"smoothleft"` nhẹ nhàng (`recommendedTransitionMood = "gentle"`), `secondaryTransition = "none"`, `stickerBadge = "none"`.',
+    '   - CẤM dùng `glitch`, `vhs`, `rgb_split`, `camera_shake`, `blur` cho video bán hàng/đồ ăn/chia sẻ thông thường!',
+    '4. CẮT ĐOẠN THỪA THÔNG MINH — KHÔNG BAO GIỜ CẮT CỤT CHỮ (cutSegments):',
+    '   - Chỉ liệt kê trong `cutSegments` [{startSec, endSec, reason}] những đoạn THẬT SỰ THỪA: ví dụ 0.0–1.2s đầu lúc mới bấm máy chưa nói, đoạn cuối lúc với tay tắt máy, đoạn nói vấp/lặp từ hoặc im lặng chết >0.8s. TUYỆT ĐỐI KHÔNG cắt vào giữa câu nói hay làm cụt lời thoại!',
+    '5. CHỮ & Ý TƯỞNG HIỆN ĐẠI 2026 — KHÔNG CỔ ĐIỂN (hookTitle, keywordCallouts, segments):',
+    '   - `hookTitle`: 3-6 từ cực chất, hiện đại, ĐÚNG CHÍNH XÁC TIÊU ĐỀ (không viết câu sáo rỗng kiểu "Nổi Bật Điểm Nhấn Ngay Hôm Nay").',
+    '   - `keywordCallouts`: Tối đa 2-3 thẻ chữ tinh gọn 2-4 từ nhấn đúng điểm đắt giá trong lời nói/tiêu đề.',
+    '   - `segments`: Nghe và chép phụ đề tiếng Việt chuẩn chính tả, từng đoạn 4-8 từ vừa nhịp thở, `startSec` và `endSec` khớp khít từng giây, `speed = 1.0` nếu có người nói.',
+    '6. TỶ LỆ KHUNG HÌNH (`recommendedRatio`): chọn "9:16", "16:9" hoặc "1:1" khớp nhất.',
+    'TRẢ VỀ ĐẦY ĐỦ JSON ĐÚNG SCHEMA.'
   ].join('\n');
 
   inputBlocks.push({ type: 'text', text: prompt });
@@ -558,6 +578,7 @@ async function measureAndPlanWithBrain({ inputPath, workDir, bgmDir = '', direct
       category: { type: 'string' },
       categoryLabel: { type: 'string' },
       detectedSubject: { type: 'string' },
+      coreEntity: { type: 'string' },
       confidence: { type: 'number' },
       directorMode: { type: 'string' },
       simplicityScoreBefore: { type: 'number' },
@@ -594,6 +615,18 @@ async function measureAndPlanWithBrain({ inputPath, workDir, bgmDir = '', direct
       voiceoverReason: { type: 'string' },
       voiceoverScript: { type: 'string' },
       reasoningSteps: { type: 'array', items: { type: 'string' } },
+      cutSegments: {
+        type: 'array',
+        items: {
+          type: 'object',
+          properties: {
+            startSec: { type: 'number' },
+            endSec: { type: 'number' },
+            reason: { type: 'string' }
+          },
+          required: ['startSec', 'endSec']
+        }
+      },
       brollBeats: {
         type: 'array',
         items: {
@@ -646,6 +679,7 @@ async function measureAndPlanWithBrain({ inputPath, workDir, bgmDir = '', direct
       'category',
       'categoryLabel',
       'detectedSubject',
+      'coreEntity',
       'directorMode',
       'simplicityScoreBefore',
       'proScoreAfter',
@@ -671,9 +705,9 @@ async function measureAndPlanWithBrain({ inputPath, workDir, bgmDir = '', direct
       'socialCaption',
       'needsVoiceover',
       'voiceoverReason',
+      'cutSegments',
       'brollBeats',
       'keywordCallouts',
-      'reasoningSteps',
       'segments'
     ]
   };
@@ -691,7 +725,7 @@ async function measureAndPlanWithBrain({ inputPath, workDir, bgmDir = '', direct
             schema
           }
         }),
-        new Promise((_, rej) => setTimeout(() => rej(new Error('GEMINI_BRAIN_TIMEOUT')), 30000))
+        new Promise((_, rej) => setTimeout(() => rej(new Error('GEMINI_BRAIN_TIMEOUT')), 32000))
       ]);
       const parsed = parseJsonLoose(interaction && interaction.output_text);
       if (parsed && parsed.category) {
@@ -706,37 +740,67 @@ async function measureAndPlanWithBrain({ inputPath, workDir, bgmDir = '', direct
               .sort((a, b) => a.startSec - b.startSec)
           : [];
 
+        const rawCuts = Array.isArray(parsed.cutSegments)
+          ? parsed.cutSegments
+              .map((c) => ({
+                startSec: Math.max(0, Number(c.startSec) || 0),
+                endSec: Math.min(probe.durationSec || 60, Number(c.endSec) || 0),
+                reason: String(c.reason || '').trim()
+              }))
+              .filter((c) => c.endSec - c.startSec >= 0.45)
+          : [];
+        // Guardrail: never let AI cut out more than 40% of a video via cutSegments
+        const cutSum = rawCuts.reduce((acc, c) => acc + (c.endSec - c.startSec), 0);
+        const safeCutSegments = cutSum <= (probe.durationSec || 10) * 0.4 ? rawCuts : [];
+
         const validRatio = ['9:16', '16:9', '1:1'].includes(parsed.recommendedRatio)
           ? parsed.recommendedRatio
           : (probe.height >= probe.width ? '9:16' : '16:9');
 
+        const hasSpeech = Boolean(parsed.hasSpeech);
+        // Rule: Better NO background music than mismatched synthetic music over live human speech!
+        const strictNeedsBgm = parsed.hasExistingMusic
+          ? false
+          : (hasSpeech ? false : Boolean(parsed.needsBgm));
+
         const allowedBgms = ['hot_trend_beat.mp3', 'cyber_ai_pulse.mp3', 'chill_education.mp3', 'acoustic_warm.mp3'];
-        const bgmFile = allowedBgms.includes(parsed.bgmMood)
+        const bgmFile = strictNeedsBgm && allowedBgms.includes(parsed.bgmMood)
           ? parsed.bgmMood
-          : (parsed.hasSpeech ? 'acoustic_warm.mp3' : 'hot_trend_beat.mp3');
+          : (strictNeedsBgm ? 'acoustic_warm.mp3' : '');
 
         const chosenMode = ['review_broll', 'pip_expert', 'montage_fast'].includes(directorMode)
           ? directorMode
           : (['review_broll', 'pip_expert', 'montage_fast'].includes(parsed.directorMode) ? parsed.directorMode : 'review_broll');
 
+        const finalSubject = cleanTitle || parsed.detectedSubject || 'Nội dung video';
+        const finalEntity = String(parsed.coreEntity || cleanTitle || parsed.detectedSubject || '').trim();
         const needsBroll = parsed.needsBroll !== false;
         const sb = normalizeStoryboardBeats(
           parsed.brollBeats,
           parsed.keywordCallouts,
           probe,
           chosenMode,
-          parsed.detectedSubject,
+          finalEntity || finalSubject,
           isImage,
           needsBroll
         );
 
+        // Enforce clean, tasteful effects/transitions (never glitch/vhs/camera_shake on normal spoken/food/sales videos)
+        const rawVfx = String(parsed.videoEffect || 'none');
+        const safeVfx = (chosenMode !== 'montage_fast' && ['glitch', 'rgb_split', 'vhs', 'camera_shake', 'blur'].includes(rawVfx))
+          ? 'none'
+          : rawVfx;
+        const rawTrans = String(parsed.transitionStyle || 'fade');
+        const safeTrans = (chosenMode !== 'montage_fast' && ['glitch', 'spin', '3d_flip'].includes(rawTrans))
+          ? 'fade'
+          : rawTrans;
         const transMood = ['gentle', 'balanced', 'dynamic'].includes(parsed.recommendedTransitionMood)
           ? parsed.recommendedTransitionMood
-          : (chosenMode === 'montage_fast' ? 'dynamic' : 'balanced');
+          : (chosenMode === 'montage_fast' ? 'dynamic' : 'gentle');
 
-        const resolvedSpeed = parsed.hasSpeech
+        const resolvedSpeed = hasSpeech
           ? 1.0
-          : Math.min(1.20, Math.max(0.88, Number(parsed.speed) || 1.05));
+          : Math.min(1.16, Math.max(0.92, Number(parsed.speed) || 1.03));
 
         return {
           probe,
@@ -745,16 +809,20 @@ async function measureAndPlanWithBrain({ inputPath, workDir, bgmDir = '', direct
           plan: {
             category: parsed.category,
             categoryLabel: parsed.categoryLabel || parsed.category,
-            detectedSubject: parsed.detectedSubject || 'Nội dung video',
+            videoTitle: cleanTitle || parsed.hookTitle || finalSubject,
+            detectedSubject: finalSubject,
+            coreEntity: finalEntity,
             confidence: Math.min(99, Math.max(60, Math.round(Number(parsed.confidence) || 92))),
             directorMode: chosenMode,
             simplicityScoreBefore: Math.min(7, Math.max(1.5, Number(parsed.simplicityScoreBefore) || 3.5)),
             proScoreAfter: Math.min(9.9, Math.max(8.2, Number(parsed.proScoreAfter) || 9.2)),
-            simplicityAudit: String(parsed.simplicityAudit || 'Video gốc thiếu điểm nhấn hình ảnh & B-Roll minh họa.').trim(),
-            hasSpeech: Boolean(parsed.hasSpeech),
+            simplicityAudit: String(parsed.simplicityAudit || 'Video gốc thiếu cảnh minh họa đúng nội dung & điểm nhấn tinh gọn.').trim(),
+            hasSpeech,
             hasExistingMusic: Boolean(parsed.hasExistingMusic),
-            needsBgm: parsed.needsBgm !== undefined ? Boolean(parsed.needsBgm) : !Boolean(parsed.hasExistingMusic),
-            bgmReason: String(parsed.bgmReason || '').trim(),
+            needsBgm: strictNeedsBgm,
+            bgmReason: strictNeedsBgm
+              ? String(parsed.bgmReason || 'Video không thoại — chèn nhạc nền nhẹ giúp giữ nhịp xem.').trim()
+              : (String(parsed.bgmReason || '').trim() || 'Video đã có giọng nói / âm thanh tự nhiên — Tắt nhạc nền để giữ tiếng nói sạch, không bị lệch tông.'),
             needsBroll,
             brollReason: String(parsed.brollReason || '').trim(),
             recommendedTransitionMood: transMood,
@@ -762,26 +830,27 @@ async function measureAndPlanWithBrain({ inputPath, workDir, bgmDir = '', direct
             recommendedRatio: validRatio,
             ratioReason: parsed.ratioReason || '',
             recommendedStyle: parsed.recommendedStyle || 'tiktok_viral',
-            effectPreset: parsed.effectPreset || 'commercial',
-            transitionStyle: parsed.transitionStyle || 'zoom',
-            secondaryTransition: parsed.secondaryTransition || 'none',
-            videoEffect: parsed.videoEffect || 'sharpen',
-            motionStyle: parsed.motionStyle || 'pulse_zoom',
-            backdropTheme: parsed.backdropTheme || 'cyber_neon',
+            effectPreset: parsed.effectPreset || 'warm',
+            transitionStyle: safeTrans,
+            secondaryTransition: parsed.secondaryTransition === safeTrans ? 'none' : (parsed.secondaryTransition || 'none'),
+            videoEffect: safeVfx,
+            motionStyle: isImage ? 'smooth_ken_burns' : 'none',
+            backdropTheme: parsed.backdropTheme || 'dark_clean',
             frameStyle: parsed.frameStyle || 'blur_fit',
             speed: resolvedSpeed,
-            subTheme: parsed.subTheme || 'neon_cyan',
+            subTheme: parsed.subTheme || 'tiktok_gold',
             titleAnim: parsed.titleAnim || 'pop_bounce',
-            stickerBadge: parsed.stickerBadge || 'none',
-            logoEndCard: Boolean(parsed.logoEndCard || chosenMode === 'montage_fast'),
+            stickerBadge: 'none',
+            logoEndCard: Boolean(parsed.logoEndCard && chosenMode === 'montage_fast'),
             effectReasoning: String(parsed.effectReasoning || '').trim(),
-            hookTitle: String(parsed.hookTitle || '').trim(),
+            hookTitle: cleanTitle ? cleanTitle.slice(0, 48) : String(parsed.hookTitle || '').trim(),
             socialCaption: String(parsed.socialCaption || '').trim(),
-            bgmMood: bgmDir && fs.existsSync(path.join(bgmDir, bgmFile)) ? bgmFile : '',
-            needsVoiceover: Boolean(parsed.needsVoiceover),
+            bgmMood: (bgmFile && bgmDir && fs.existsSync(path.join(bgmDir, bgmFile))) ? bgmFile : '',
+            needsVoiceover: Boolean(parsed.needsVoiceover && !hasSpeech),
             voiceoverReason: String(parsed.voiceoverReason || '').trim(),
             voiceoverScript: String(parsed.voiceoverScript || '').trim(),
             reasoningSteps: Array.isArray(parsed.reasoningSteps) ? parsed.reasoningSteps : [],
+            cutSegments: safeCutSegments,
             segments: cleanSegs,
             storyboard: sb
           }
@@ -796,7 +865,7 @@ async function measureAndPlanWithBrain({ inputPath, workDir, bgmDir = '', direct
     probe,
     silenceInfo,
     source: 'heuristic_fallback',
-    plan: buildFallbackBrainPlan({ probe, silenceInfo, isImage, directorMode })
+    plan: buildFallbackBrainPlan({ probe, silenceInfo, isImage, directorMode, videoTitle: cleanTitle })
   };
 }
 

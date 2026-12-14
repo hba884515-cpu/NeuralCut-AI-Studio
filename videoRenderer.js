@@ -162,8 +162,33 @@ const TRANSITION_MAP = {
   match_cut: { xfade: 'fadefast', dur: 0.20 }
 };
 
+function subtractCutIntervals(keepList, cuts = []) {
+  if (!Array.isArray(cuts) || cuts.length === 0) return keepList;
+  let result = keepList.map((s) => ({ ...s }));
+  for (const cut of cuts) {
+    const cs = Number(cut.startSec ?? cut.start);
+    const ce = Number(cut.endSec ?? cut.end);
+    if (!Number.isFinite(cs) || !Number.isFinite(ce) || ce - cs < 0.35) continue;
+    const next = [];
+    for (const seg of result) {
+      if (ce <= seg.start + 0.05 || cs >= seg.end - 0.05) {
+        next.push(seg);
+      } else {
+        if (cs - seg.start >= 0.45) {
+          next.push({ start: +seg.start.toFixed(3), end: +cs.toFixed(3) });
+        }
+        if (seg.end - ce >= 0.45) {
+          next.push({ start: +ce.toFixed(3), end: +seg.end.toFixed(3) });
+        }
+      }
+    }
+    if (next.length > 0) result = next;
+  }
+  return result;
+}
+
 /**
- * Stage 1: Trim + silence-cut + playback speed / speed-ramp + CapCut xfade transitions into a synced clip.
+ * Stage 1: Trim + silence-cut + redundant-take removal + speed/speed-ramp + CapCut xfade transitions into a synced clip.
  */
 async function prepareSyncedClip({
   inputPath,
@@ -172,12 +197,13 @@ async function prepareSyncedClip({
   trimStart = 0,
   trimEnd = 0,
   autoCutSilence = false,
+  cutSegments = [],
   autoSceneBeat = false,
   transitionStyle = 'none',
   secondaryTransition = 'none',
   videoEffect = 'none',
-  noiseDb = -32,
-  minSilenceSec = 0.5,
+  noiseDb = -37,
+  minSilenceSec = 0.72,
   speed = 1.0,
   workDir,
   onProgress = () => {}
@@ -196,13 +222,13 @@ async function prepareSyncedClip({
   let silenceInfo = { silenceCount: 0, removedSec: 0 };
 
   if (autoCutSilence && probe.hasAudio) {
-    onProgress('Đang phân tích & cắt bỏ các đoạn im lặng thừa...');
+    onProgress('Đang rà soát & loại bỏ khoảng im lặng chết (giữ trọn câu nói)...');
     const detected = await detectKeepSegments(inputPath, { probe, noiseDb, minSilenceSec });
     const clipped = [];
     for (const seg of detected.keepSegments) {
       const s = Math.max(startSec, seg.start);
       const e = Math.min(rawEnd, seg.end);
-      if (e - s >= 0.22) clipped.push({ start: +s.toFixed(3), end: +e.toFixed(3) });
+      if (e - s >= 0.35) clipped.push({ start: +s.toFixed(3), end: +e.toFixed(3) });
     }
     if (clipped.length > 0) {
       keepSegments = capKeepSegments(clipped, IS_CLOUD ? 6 : 24);
@@ -214,8 +240,21 @@ async function prepareSyncedClip({
     }
   }
 
-  // Split continuous clips into 3 rhythmic scenes when transitions or speed_ramp are active (cap at <=60s on cloud free)
-  if ((autoSceneBeat && primaryTrans) || videoEffect === 'speed_ramp') {
+  // Also strip explicit redundant/bad takes identified by AI Brain (e.g. camera setup, false starts)
+  if (Array.isArray(cutSegments) && cutSegments.length > 0) {
+    const trimmed = subtractCutIntervals(keepSegments, cutSegments);
+    if (trimmed.length > 0) {
+      keepSegments = capKeepSegments(trimmed, IS_CLOUD ? 6 : 24);
+      const keptSum = keepSegments.reduce((acc, s) => acc + (s.end - s.start), 0);
+      silenceInfo = {
+        silenceCount: silenceInfo.silenceCount + cutSegments.length,
+        removedSec: +Math.max(0, (rawEnd - startSec) - keptSum).toFixed(2)
+      };
+    }
+  }
+
+  // Only auto-split continuous scenes on silent/montage clips (never chop through spoken dialogue!)
+  if (((autoSceneBeat && primaryTrans && !probe.hasAudio) || videoEffect === 'speed_ramp')) {
     if (keepSegments.length === 1) {
       const span = keepSegments[0].end - keepSegments[0].start;
       if (span >= 4.5 && (!IS_CLOUD || span <= 60 || videoEffect === 'speed_ramp')) {
@@ -536,17 +575,30 @@ function buildDirectorChunks(totalDur, brollBeats = [], punchInBeats = [], xfade
     }
   }
 
-  // Ensure every chunk has duration >= max(0.85, xfadeDur * 2.5)
+  // Merge any remaining sliver < minSpan into its neighbor instead of dropping footage from timeline!
   const minSpan = Math.max(0.85, xfadeDur * 2.5);
-  return merged.filter((ch) => ch.end - ch.start >= minSpan || merged.length === 1);
+  const safeFinal = [];
+  for (const ch of merged) {
+    const prev = safeFinal[safeFinal.length - 1];
+    if (ch.end - ch.start < minSpan && prev) {
+      prev.end = ch.end;
+    } else if (prev && prev.end - prev.start < minSpan) {
+      prev.end = ch.end;
+      prev.kind = ch.kind;
+      prev.broll = ch.broll;
+    } else {
+      safeFinal.push({ ...ch });
+    }
+  }
+  return safeFinal;
 }
 
 /**
  * Full automated video edit pipeline:
- * 1) Silence removal + trim + speed/speed-ramp + CapCut xfade transitions
- * 2) AI Gemini subtitle generation + two-tone Kinetic Callouts + Motion Graphics
- * 3) Director Timeline Composition (Main Wide <-> Punch-In <-> AI/User B-Roll <-> PiP <-> Logo Flash)
- * 4) Color Grading + Video Effects + Synchronized SFX & BGM mixing
+ * 1) Silence & redundant-take removal + trim + speed/speed-ramp + CapCut xfade transitions
+ * 2) AI Gemini subtitle generation + Modern Editorial Callouts & Typography
+ * 3) Director Timeline Composition (Main Wide <-> Punch-In <-> Verified B-Roll <-> PiP <-> Logo Flash)
+ * 4) Color Grading + Video Effects + Synchronized SFX & selective BGM mixing
  */
 async function runAutoEditJob(options = {}, onProgress = () => {}) {
   const {
@@ -559,6 +611,7 @@ async function runAutoEditJob(options = {}, onProgress = () => {}) {
     trimStart = 0,
     trimEnd = 0,
     autoCutSilence = true,
+    cutSegments = [],
     autoSceneBeat = false,
     transitionStyle = 'none',
     secondaryTransition = 'none',
@@ -566,8 +619,8 @@ async function runAutoEditJob(options = {}, onProgress = () => {}) {
     motionStyle = 'none',
     backdropTheme = 'dark_clean',
     vignette = false,
-    noiseDb = -32,
-    minSilenceSec = 0.5,
+    noiseDb = -37,
+    minSilenceSec = 0.72,
     speed = 1.0,
     colorBoost = true,
     brightness = 0.0,
@@ -578,14 +631,16 @@ async function runAutoEditJob(options = {}, onProgress = () => {}) {
     autoSubtitles = true,
     manualSubtitlesText = '',
     subSegmentsOverride = null,
-    subTheme = 'classic_white',
+    subTheme = 'tiktok_gold',
     subtitlePosition = 'bottom',
     titleAnim = 'pop_bounce',
     stickerBadge = 'none',
     hookText = '',
     watermarkText = '',
+    videoTitle = '',
+    coreEntity = '',
     bgmPath: rawBgmPath = '',
-    bgmVolume = 0.16,
+    bgmVolume = 0.12,
     voiceVolume = 1.05,
     voiceoverPath: rawVoiceoverPath = '',
     storyboard = null,
@@ -643,6 +698,7 @@ async function runAutoEditJob(options = {}, onProgress = () => {}) {
     trimStart,
     trimEnd,
     autoCutSilence,
+    cutSegments,
     autoSceneBeat: hasDirectorPlan ? false : autoSceneBeat,
     transitionStyle: hasDirectorPlan ? 'none' : transitionStyle,
     secondaryTransition: hasDirectorPlan ? 'none' : secondaryTransition,
@@ -751,7 +807,9 @@ async function runAutoEditJob(options = {}, onProgress = () => {}) {
           fps: safeFps,
           ratio,
           userBrollPaths,
-          sourceVideoPath: clipPath
+          sourceVideoPath: clipPath,
+          videoTitle,
+          coreEntity
         });
         ch.brollClipPath = clipOut;
         brollClips.push(clipOut);

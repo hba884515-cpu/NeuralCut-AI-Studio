@@ -65,9 +65,9 @@ async function detectKeepSegments(filePath, opts = {}) {
     };
   }
 
-  const noiseDb = Number.isFinite(Number(opts.noiseDb)) ? Number(opts.noiseDb) : -32;
-  const minSilenceSec = Math.max(0.25, Number(opts.minSilenceSec) || 0.48);
-  const padSec = Math.max(0.05, Number(opts.padSec) || 0.12);
+  const noiseDb = Number.isFinite(Number(opts.noiseDb)) ? Number(opts.noiseDb) : -37;
+  const minSilenceSec = Math.max(0.35, Number(opts.minSilenceSec) || 0.72);
+  const padSec = Math.max(0.12, Number(opts.padSec) || 0.22);
 
   // silencedetect prints timestamps to stderr even with -f null -
   const { stderr } = await runExec(ffmpegPath, [
