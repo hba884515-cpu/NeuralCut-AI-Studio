@@ -206,7 +206,7 @@ async function prepareSyncedClip({
     const aTag = `a${idx}`;
     const sp = segSpeeds[idx];
     const speedV = Math.abs(sp - 1.0) >= 0.01 ? `,setpts=PTS/${sp.toFixed(3)}` : '';
-    const fpsNorm = canXfade ? `,fps=${xfadeFps},settb=AVTB,setsar=1,format=yuv420p` : '';
+    const fpsNorm = canXfade ? `,fps=${xfadeFps},setsar=1,format=yuv420p` : '';
     parts.push(`[0:v]trim=start=${seg.start}:end=${seg.end},setpts=PTS-STARTPTS${speedV}${fpsNorm}[${vTag}]`);
     concatInputs.push(`[${vTag}]`);
     if (hasA) {
@@ -684,15 +684,15 @@ async function runAutoEditJob(options = {}, onProgress = () => {}) {
 
   // Build base [vbase] from [0:v]
   if (ratio === 'keep') {
-    vFilters.push(`[0:v]scale=${W}:${H}:flags=fast_bilinear${colorFilter}${motionFilter},fps=${safeFps},settb=AVTB,setsar=1,format=yuv420p[vbase]`);
+    vFilters.push(`[0:v]scale=${W}:${H}:flags=fast_bilinear${colorFilter}${motionFilter},fps=${safeFps},setsar=1,format=yuv420p[vbase]`);
   } else if (frameStyle === 'crop_fill') {
-    vFilters.push(`[0:v]scale=${W}:${H}:force_original_aspect_ratio=increase:flags=fast_bilinear,crop=${W}:${H}${colorFilter}${motionFilter},fps=${safeFps},settb=AVTB,setsar=1,format=yuv420p[vbase]`);
+    vFilters.push(`[0:v]scale=${W}:${H}:force_original_aspect_ratio=increase:flags=fast_bilinear,crop=${W}:${H}${colorFilter}${motionFilter},fps=${safeFps},setsar=1,format=yuv420p[vbase]`);
   } else {
     vFilters.push(
       `[0:v]split=2[bgsrc][fgsrc]`,
       `[bgsrc]scale=${bgW}:${bgH}:force_original_aspect_ratio=increase:flags=fast_bilinear,crop=${bgW}:${bgH},boxblur=3:1,${bgThemeFilter},scale=${W}:${H}:flags=fast_bilinear[bg]`,
       `[fgsrc]scale=${W}:${H}:force_original_aspect_ratio=decrease:flags=fast_bilinear${colorFilter}[fg]`,
-      `[bg][fg]overlay=(W-w)/2:(H-h)/2${motionFilter},fps=${safeFps},settb=AVTB,setsar=1,format=yuv420p[vbase]`
+      `[bg][fg]overlay=(W-w)/2:(H-h)/2${motionFilter},fps=${safeFps},setsar=1,format=yuv420p[vbase]`
     );
   }
 
@@ -730,23 +730,23 @@ async function runAutoEditJob(options = {}, onProgress = () => {}) {
       segDurs.push(segDur);
 
       if (ch.kind === 'main_wide') {
-        vFilters.push(`[ms${i}]trim=start=${ch.start}:end=${tailEnd},setpts=PTS-STARTPTS,settb=AVTB[seg${i}]`);
+        vFilters.push(`[ms${i}]trim=start=${ch.start}:end=${tailEnd},setpts=PTS-STARTPTS,fps=${safeFps},setsar=1,format=yuv420p[seg${i}]`);
       } else if (ch.kind === 'main_punch') {
-        vFilters.push(`[ms${i}]trim=start=${ch.start}:end=${tailEnd},setpts=PTS-STARTPTS,crop=${punchW}:${punchH}:(iw-ow)/2:(ih-oh)/2,scale=${W}:${H}:flags=fast_bilinear,settb=AVTB,setsar=1[seg${i}]`);
+        vFilters.push(`[ms${i}]trim=start=${ch.start}:end=${tailEnd},setpts=PTS-STARTPTS,crop=${punchW}:${punchH}:(iw-ow)/2:(ih-oh)/2,scale=${W}:${H}:flags=fast_bilinear,fps=${safeFps},setsar=1,format=yuv420p[seg${i}]`);
       } else if (ch.kind === 'broll_full' && ch.brollClipPath) {
         const bIdx = nextIdx++;
         args.push('-i', ch.brollClipPath);
-        vFilters.push(`[${bIdx}:v]trim=0:${segDur},setpts=PTS-STARTPTS,fps=${safeFps},settb=AVTB,setsar=1,format=yuv420p[seg${i}]`);
+        vFilters.push(`[${bIdx}:v]trim=0:${segDur},setpts=PTS-STARTPTS,fps=${safeFps},setsar=1,format=yuv420p[seg${i}]`);
       } else if (ch.kind === 'broll_pip' && ch.brollClipPath) {
         const bIdx = nextIdx++;
         args.push('-i', ch.brollClipPath);
         vFilters.push(
-          `[${bIdx}:v]trim=0:${segDur},setpts=PTS-STARTPTS,fps=${safeFps},settb=AVTB,setsar=1,format=yuv420p[brbg${i}]`,
-          `[ms${i}]trim=start=${ch.start}:end=${tailEnd},setpts=PTS-STARTPTS,scale=${pipW}:${pipH}:flags=fast_bilinear,pad=iw+6:ih+6:3:3:#00e5ff,settb=AVTB,setsar=1[pipfg${i}]`,
-          `[brbg${i}][pipfg${i}]overlay=W-w-16:${pipY}:shortest=1,settb=AVTB,setsar=1[seg${i}]`
+          `[${bIdx}:v]trim=0:${segDur},setpts=PTS-STARTPTS,fps=${safeFps},setsar=1,format=yuv420p[brbg${i}]`,
+          `[ms${i}]trim=start=${ch.start}:end=${tailEnd},setpts=PTS-STARTPTS,scale=${pipW}:${pipH}:flags=fast_bilinear,pad=iw+6:ih+6:3:3:#00e5ff,fps=${safeFps},setsar=1[pipfg${i}]`,
+          `[brbg${i}][pipfg${i}]overlay=W-w-16:${pipY}:shortest=1,fps=${safeFps},setsar=1,format=yuv420p[seg${i}]`
         );
       } else {
-        vFilters.push(`[ms${i}]trim=start=${ch.start}:end=${tailEnd},setpts=PTS-STARTPTS,settb=AVTB[seg${i}]`);
+        vFilters.push(`[ms${i}]trim=start=${ch.start}:end=${tailEnd},setpts=PTS-STARTPTS,fps=${safeFps},setsar=1,format=yuv420p[seg${i}]`);
       }
     }
 
@@ -772,7 +772,7 @@ async function runAutoEditJob(options = {}, onProgress = () => {}) {
       if (logoEndCardPath) {
         const lIdx = nextIdx++;
         args.push('-i', logoEndCardPath);
-        vFilters.push(`[${lIdx}:v]fps=${safeFps},settb=AVTB,setsar=1,format=yuv420p[seglogo]`);
+        vFilters.push(`[${lIdx}:v]fps=${safeFps},setsar=1,format=yuv420p[seglogo]`);
         const logoOffset = Math.max(0.3, +(accDur - xfadeDur).toFixed(3));
         vFilters.push(`[${prevLabel}][seglogo]xfade=transition=fadewhite:duration=${xfadeDur.toFixed(2)}:offset=${logoOffset}[vcolor]`);
       }
