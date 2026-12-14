@@ -550,6 +550,9 @@
                 </button>
               </div>
               <div id="brainCloneStatus" style="font-size:11.5px; color:var(--cyan-400); margin-top:4px; display:none;"></div>
+              <button type="button" class="btn btn-ghost btn-sm" id="btnSaveCloneToTemplates" style="display:none; margin-top:6px; width:100%; font-size:11.5px;">
+                💾 Lưu Phong Cách Này Thành Mẫu Mới Trong Kho Mẫu
+              </button>
             </div>
 
             <div class="toggle-row">
@@ -1051,15 +1054,60 @@
       <section class="view-section" id="view-templates">
         <div class="page-header">
           <div>
-            <h2 class="page-title">Kho Mẫu Video AI</h2>
-            <p class="page-sub">Chọn mẫu phong cách dựng chuyên nghiệp — bấm 1 lần để nạp toàn bộ cấu hình vào Timeline Editor.</p>
+            <h2 class="page-title">Kho Mẫu Video AI — Đồng Bộ Xu Hướng Liên Tục</h2>
+            <p class="page-sub">
+              Tự động quét &amp; chuẩn hóa mẫu mới từ <strong>CapCut, TikTok Creative Center, Reels (Nhóm A)</strong> và <strong>Envato, Motion Array, Mixkit, Canva (Nhóm B)</strong> thành công thức dựng thực thi 100%.
+            </p>
           </div>
-          <div style="display:flex; gap:8px; flex-wrap:wrap;" id="templateFilterBar">
-            <button class="chip-btn active" data-cat="all">Tất cả mẫu</button>
-            <button class="chip-btn" data-cat="short">TikTok / Reels 9:16</button>
-            <button class="chip-btn" data-cat="tech">Công nghệ & AI</button>
-            <button class="chip-btn" data-cat="business">Thương hiệu & Bán hàng</button>
+          <div style="display:flex; gap:8px; flex-wrap:wrap; align-items:center;">
+            <span class="badge badge-green" id="tplSyncMetaBadge">🔄 Đang đồng bộ • 12+ mẫu sẵn sàng</span>
           </div>
+        </div>
+
+        <div class="glass-card tpl-radar-panel">
+          <div class="tpl-radar-top">
+            <div>
+              <strong style="font-size:13.5px; color:var(--cyan-400);">📡 Radar Quét &amp; Nạp Thêm Mẫu Từ 7 Nguồn Xu Hướng</strong>
+              <div class="tpl-source-pills" id="tplSourcesPills">
+                <a class="tpl-source-chip social" href="https://www.capcut.com/explore/popular-templates" target="_blank" rel="noopener">1. CapCut Trends</a>
+                <a class="tpl-source-chip social" href="https://ads.tiktok.com/creative/creativeCenter/trends" target="_blank" rel="noopener">2. TikTok Creative</a>
+                <a class="tpl-source-chip social" href="https://www.instagram.com/reels/" target="_blank" rel="noopener">3. Instagram Reels</a>
+                <a class="tpl-source-chip pro" href="https://elements.envato.com/video-templates" target="_blank" rel="noopener">4. Envato Elements</a>
+                <a class="tpl-source-chip pro" href="https://motionarray.com/browse/after-effects-templates/" target="_blank" rel="noopener">5. Motion Array</a>
+                <a class="tpl-source-chip pro" href="https://mixkit.co/free-video-templates/" target="_blank" rel="noopener">6. Mixkit Free</a>
+                <a class="tpl-source-chip pro" href="https://www.canva.com/templates/videos/" target="_blank" rel="noopener">7. Canva Video Ads</a>
+              </div>
+            </div>
+            <div class="tpl-scan-actions">
+              <select class="select" id="tplScanSource" style="min-width:190px;">
+                <option value="all">🌐 Quét tất cả 7 nguồn (Nhóm A + B)</option>
+                <option value="social">🔥 Nhóm A: CapCut / TikTok / Reels</option>
+                <option value="pro">💎 Nhóm B: Envato / Motion / Mixkit / Canva</option>
+                <option value="CapCut">1. CapCut Templates</option>
+                <option value="TikTok">2. TikTok Creative Center</option>
+                <option value="Reels">3. Instagram Reels</option>
+                <option value="Envato">4. Envato Elements</option>
+                <option value="Motion Array">5. Motion Array</option>
+                <option value="Mixkit">6. Mixkit Templates</option>
+                <option value="Canva">7. Canva Video Ads</option>
+              </select>
+              <input type="text" class="input" id="tplScanTopic" placeholder="Chủ đề muốn quét (VD: bán miến, spa, review...)" style="min-width:230px;" />
+              <button type="button" class="btn btn-neon btn-sm" id="btnScanTemplates" style="white-space:nowrap;">🔄 Quét &amp; Thêm Mẫu Mới (+6)</button>
+            </div>
+          </div>
+          <div id="tplScanStatusNote" style="font-size:11.5px; color:var(--text-muted); margin-top:6px;">
+            Hệ thống tự động quét bổ sung định kỳ mỗi 4 giờ và lưu vĩnh viễn vào kho mẫu của bạn.
+          </div>
+        </div>
+
+        <div style="display:flex; gap:8px; flex-wrap:wrap; margin-bottom:16px;" id="templateFilterBar">
+          <button class="chip-btn active" data-cat="all">Tất cả mẫu</button>
+          <button class="chip-btn" data-cat="new">🆕 Mới cập nhật</button>
+          <button class="chip-btn" data-cat="social">🔥 TikTok / CapCut / Reels</button>
+          <button class="chip-btn" data-cat="pro">💎 Envato / Mixkit / Canva</button>
+          <button class="chip-btn" data-cat="short">📱 Dọc 9:16</button>
+          <button class="chip-btn" data-cat="tech">🤖 Công nghệ &amp; AI</button>
+          <button class="chip-btn" data-cat="business">🛍️ Thương hiệu &amp; Bán hàng</button>
         </div>
 
         <div class="templates-grid" id="templatesGrid"></div>

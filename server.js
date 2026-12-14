@@ -9,6 +9,7 @@ const { transcribeAudioWithGemini, buildSegmentsFromText } = require('./aiSubtit
 const { ensureBuiltInBgms, synthesizeVietnameseVoiceover, measureAndPlanWithBrain, analyzeReferenceStyle } = require('./aiBrain');
 const { ensureBuiltInSfx } = require('./sfxEngine');
 const { runAutoEditJob } = require('./videoRenderer');
+const { TREND_SOURCES, loadTemplateStore, scanAndGrowTemplates, addTemplateFromReferenceDna } = require('./templateScanner');
 const { COOKIE_NAME, SESSION_TTL_MS, getSessionFromRequest, loginUser, registerUser, logoutSession } = require('./authStore');
 
 const PORT = Number(process.env.PORT || 3950);
@@ -228,6 +229,18 @@ const server = http.createServer(async (req, res) => {
     res.writeHead(200, { 'Content-Type': mime, 'Cache-Control': 'public, max-age=86400' });
     if (req.method === 'HEAD') return res.end();
     return fs.createReadStream(assetPath).pipe(res);
+  }
+
+  if (pathname === '/api/templates' && req.method === 'GET') {
+    const store = loadTemplateStore(DATA_DIR);
+    return sendJson(res, 200, {
+      ok: true,
+      lastScanAt: store.lastScanAt,
+      scanCount: store.scanCount || 1,
+      sourceLogs: store.sourceLogs || [],
+      sources: TREND_SOURCES,
+      templates: store.templates || []
+    });
   }
 
   if (pathname === '/api/auth/me' && req.method === 'GET') {
@@ -544,6 +557,35 @@ const server = http.createServer(async (req, res) => {
       } finally {
         try { fs.rmSync(tempDir, { recursive: true, force: true }); } catch (_) {}
       }
+    } catch (err) {
+      return sendJson(res, 400, { ok: false, error: err.message });
+    }
+  }
+
+  if (pathname === '/api/templates/scan' && req.method === 'POST') {
+    try {
+      const body = await readJsonBody(req);
+      const resScan = await scanAndGrowTemplates({
+        dataDir: DATA_DIR,
+        count: Math.min(10, Math.max(2, Number(body.count) || 6)),
+        focusSource: String(body.focusSource || 'all'),
+        topic: String(body.topic || '').trim()
+      });
+      return sendJson(res, 200, { ok: true, sources: TREND_SOURCES, ...resScan });
+    } catch (err) {
+      return sendJson(res, 400, { ok: false, error: err.message });
+    }
+  }
+
+  if (pathname === '/api/templates/from-dna' && req.method === 'POST') {
+    try {
+      const body = await readJsonBody(req);
+      const added = addTemplateFromReferenceDna({
+        dataDir: DATA_DIR,
+        dna: body.dna || {},
+        refName: String(body.refName || '')
+      });
+      return sendJson(res, 200, { ok: true, ...added });
     } catch (err) {
       return sendJson(res, 400, { ok: false, error: err.message });
     }
@@ -989,4 +1031,15 @@ server.listen(PORT, HOST, () => {
   console.log(`🎬 Auto Video Editor Studio đang chạy tại: http://${HOST === '0.0.0.0' ? '127.0.0.1' : HOST}:${PORT}`);
   ensureBuiltInBgms(BGM_DIR).catch(() => {});
   ensureBuiltInSfx(SFX_DIR).catch(() => {});
+  try {
+    const seeded = loadTemplateStore(DATA_DIR);
+    if ((seeded.templates || []).length <= 14) {
+      setTimeout(() => {
+        scanAndGrowTemplates({ dataDir: DATA_DIR, count: 6, focusSource: 'all' }).catch(() => {});
+      }, 4000).unref();
+    }
+    setInterval(() => {
+      scanAndGrowTemplates({ dataDir: DATA_DIR, count: 4, focusSource: 'all' }).catch(() => {});
+    }, 4 * 60 * 60 * 1000).unref();
+  } catch (_) {}
 });

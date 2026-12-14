@@ -481,6 +481,11 @@
     bgms: [],
     outputs: [],
     projects: [],
+    templates: VIDEO_TEMPLATES.slice(),
+    templateFilter: 'all',
+    lastTemplateScanAt: '',
+    lastCloneDna: null,
+    lastCloneRef: '',
     selectedInput: '',
     currentProbe: null,
     analysis: null,
@@ -1694,7 +1699,57 @@
     syncEditorControlsFromState();
   }
 
+  function getActiveTemplates() {
+    return Array.isArray(state.templates) && state.templates.length > 0 ? state.templates : VIDEO_TEMPLATES;
+  }
+
+  function syncTemplateMetaUI(meta = {}) {
+    if (meta.lastScanAt) state.lastTemplateScanAt = meta.lastScanAt;
+    const total = meta.totalCount || getActiveTemplates().length;
+    const badge = $('tplSyncMetaBadge');
+    if (badge) {
+      let timeText = 'Vừa cập nhật';
+      if (state.lastTemplateScanAt) {
+        try {
+          timeText = new Date(state.lastTemplateScanAt).toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit' });
+        } catch {
+          timeText = 'Mới nhất';
+        }
+      }
+      badge.textContent = `🔄 Hiện có ${total} mẫu • Quét lúc ${timeText}`;
+    }
+    if (Array.isArray(meta.sourceLogs) && meta.sourceLogs.length > 0) {
+      const pillsBox = $('tplSourcesPills');
+      if (pillsBox) {
+        pillsBox.innerHTML = meta.sourceLogs
+          .map((s) => {
+            const live = s.liveOk ? '🟢 Live' : '⚡ Đồng bộ AI';
+            const cls = s.group === 'pro' ? 'pro' : 'social';
+            return `<span class="tpl-source-chip ${cls}" title="HTTP ${s.status || 200} • ${escapeHtml(s.note || '')}">${escapeHtml(s.name)} <small>(${live})</small></span>`;
+          })
+          .join('');
+      }
+    }
+  }
+
+  async function loadLiveTemplates() {
+    try {
+      const res = await fetch('/api/templates');
+      if (!res.ok) return;
+      const data = await res.json();
+      if (Array.isArray(data.templates) && data.templates.length > 0) {
+        state.templates = data.templates;
+        syncTemplateMetaUI(data);
+        renderTemplates(state.templateFilter || 'all');
+        renderHomeSyncedTemplates();
+      }
+    } catch {
+      // Fallback safely to built-in VIDEO_TEMPLATES
+    }
+  }
+
   function renderTemplates(category = 'all') {
+    state.templateFilter = category;
     const grid = $('templatesGrid');
     if (!grid) return;
     const directorLabels = {
@@ -1703,7 +1758,22 @@
       montage_fast: '⚡ Montage Nhanh',
       auto: '🧠 Auto Director'
     };
-    const list = VIDEO_TEMPLATES.filter((t) => category === 'all' || t.category === category);
+    const pool = getActiveTemplates();
+    const list = pool.filter((t) => {
+      if (category === 'all') return true;
+      if (category === 'new') return Boolean(t.isNew);
+      if (category === 'social') return t.sourceGroup === 'social';
+      if (category === 'pro') return t.sourceGroup === 'pro';
+      return t.category === category;
+    });
+
+    if (list.length === 0) {
+      grid.innerHTML = `<div class="glass-card" style="grid-column:1/-1; padding:28px; text-align:center;">
+        <p style="margin:0 0 10px; color:var(--text-muted);">Chưa có mẫu nào trong nhóm bộ lọc này. Hãy bấm <strong>⚡ Quét & Cập Nhật Mẫu Mới Ngay</strong> để AI kéo thêm xu hướng mới nhất!</p>
+      </div>`;
+      return;
+    }
+
     grid.innerHTML = list
       .map((t) => {
         const bgStyle = t.previewImg ? '#02050d' : t.gradient;
@@ -1720,6 +1790,10 @@
         const hotTag = t.hotBadge
           ? `<span class="tpl-hot-tag${hotClass}">${escapeHtml(t.hotBadge)}</span>`
           : `<span class="badge" style="background:rgba(255,255,255,0.2); color:#fff;">${escapeHtml(t.effectPreset)}</span>`;
+        const sourceTag = t.sourcePlatform
+          ? `<span class="tpl-source-badge">${escapeHtml(t.sourcePlatform)}</span>`
+          : '';
+        const newTag = t.isNew ? '<span class="tpl-new-pill">🆕 MỚI QUÉT</span>' : '';
         const dirText = directorLabels[t.directorMode || 'auto'] || directorLabels.auto;
         return `
       <div class="glass-card template-card">
@@ -1728,6 +1802,8 @@
           <div class="tpl-scrim"></div>
           <div class="tpl-top-row">
             <span class="badge" style="background:rgba(2,5,13,0.78); border:1px solid rgba(56,189,248,0.4); color:#fff;">${escapeHtml(t.ratio)}</span>
+            ${sourceTag}
+            ${newTag}
             ${hotTag}
           </div>
           <div class="tpl-mid-row">
@@ -1760,7 +1836,7 @@
 
     grid.querySelectorAll('[data-apply-template]').forEach((btn) => {
       btn.addEventListener('click', () => {
-        const tpl = VIDEO_TEMPLATES.find((x) => x.id === btn.dataset.applyTemplate);
+        const tpl = getActiveTemplates().find((x) => x.id === btn.dataset.applyTemplate);
         if (!tpl) return;
         applyTemplatePreset(tpl);
         showToast(`Đã nạp mẫu "${tpl.title}" vào Trình chỉnh sửa`);
@@ -1770,7 +1846,7 @@
 
     grid.querySelectorAll('[data-brain-template]').forEach((btn) => {
       btn.addEventListener('click', () => {
-        const tpl = VIDEO_TEMPLATES.find((x) => x.id === btn.dataset.brainTemplate);
+        const tpl = getActiveTemplates().find((x) => x.id === btn.dataset.brainTemplate);
         if (!tpl) return;
         applyTemplatePreset(tpl);
         state.brain.ratioMode = tpl.ratio || 'auto';
@@ -2407,8 +2483,10 @@
         }
         const btn = $('btnBrainCloneStyle');
         const statusEl = $('brainCloneStatus');
+        const saveTplBtn = $('btnSaveCloneToTemplates');
         btn.disabled = true;
         btn.textContent = '⏳ Đang học...';
+        if (saveTplBtn) saveTplBtn.style.display = 'none';
         if (statusEl) {
           statusEl.style.display = 'block';
           statusEl.textContent = `🔍 AI đang giải mã nhịp cắt & phong cách của ${refName}...`;
@@ -2419,6 +2497,8 @@
             body: JSON.stringify({ inputName: refName })
           });
           const style = res.dna || res.style || {};
+          state.lastCloneDna = style;
+          state.lastCloneRef = refName;
           if (style.directorMode) {
             state.brain.directorMode = style.directorMode;
             if ($('brainDirectorMode')) $('brainDirectorMode').value = style.directorMode;
@@ -2429,6 +2509,7 @@
           if (statusEl) {
             statusEl.textContent = `✅ Đã học style [${style.directorMode || 'review_broll'}] • ${style.transitionStyle || 'zoom'} • ${style.effectPreset || 'commercial'}. ${style.summary || style.styleSummary || ''}`;
           }
+          if (saveTplBtn) saveTplBtn.style.display = 'block';
           triggerTorusBurst('#a855f7', 1600);
           showToast('Đã sao chép phong cách video mẫu thành công!');
         } catch (err) {
@@ -2437,6 +2518,81 @@
         } finally {
           btn.disabled = false;
           btn.textContent = '🧬 Học Style';
+        }
+      });
+    }
+
+    if ($('btnSaveCloneToTemplates')) {
+      $('btnSaveCloneToTemplates').addEventListener('click', async () => {
+        if (!state.lastCloneDna) return;
+        const btn = $('btnSaveCloneToTemplates');
+        btn.disabled = true;
+        btn.textContent = '⏳ Đang lưu vào Kho Mẫu...';
+        try {
+          const res = await api('/api/templates/from-dna', {
+            method: 'POST',
+            body: JSON.stringify({ dna: state.lastCloneDna, refName: state.lastCloneRef })
+          });
+          if (Array.isArray(res.templates)) {
+            state.templates = res.templates;
+            syncTemplateMetaUI({ totalCount: res.templates.length, lastScanAt: new Date().toISOString() });
+            renderTemplates(state.templateFilter || 'all');
+            renderHomeSyncedTemplates();
+          }
+          showToast(`💾 Đã lưu "${res.template?.title || 'Mẫu mới'}" vào Kho Mẫu Video!`);
+        } catch (err) {
+          showToast(`Lỗi lưu mẫu: ${err.message}`);
+        } finally {
+          btn.disabled = false;
+          btn.textContent = '💾 Lưu Phong Cách Này Thành Mẫu Mới Trong Kho Mẫu';
+        }
+      });
+    }
+
+    if ($('btnScanTemplates')) {
+      $('btnScanTemplates').addEventListener('click', async () => {
+        if (!state.authenticated) {
+          showToast('Hãy đăng nhập Studio để quét & nạp thêm mẫu mới!');
+          openAuthModal();
+          return;
+        }
+        const btn = $('btnScanTemplates');
+        const note = $('tplScanStatusNote');
+        const focusSource = $('tplScanSource')?.value || 'all';
+        const topic = $('tplScanTopic')?.value.trim() || '';
+        btn.disabled = true;
+        btn.textContent = '⏳ Đang quét xu hướng...';
+        if (note) {
+          note.textContent = '📡 Đang quét CapCut, TikTok Creative Center, Reels, Envato, Motion Array, Mixkit & Canva...';
+        }
+        try {
+          const res = await api('/api/templates/scan', {
+            method: 'POST',
+            body: JSON.stringify({ count: 6, focusSource, topic })
+          });
+          if (Array.isArray(res.templates)) {
+            state.templates = res.templates;
+            syncTemplateMetaUI(res);
+            renderHomeSyncedTemplates();
+            // Switch filter to 'new' or current so newly scanned cards appear right on top
+            state.templateFilter = 'all';
+            document.querySelectorAll('#templateFilterBar .chip-btn').forEach((b) => {
+              b.classList.toggle('active', b.dataset.cat === 'all');
+            });
+            renderTemplates('all');
+          }
+          const added = res.addedCount || 0;
+          if (note) {
+            note.textContent = `✅ Đã quét xong! Vừa cập nhật +${added} mẫu mới (Tổng cộng ${res.totalCount || state.templates.length} mẫu sẵn sàng dựng).`;
+          }
+          triggerTorusBurst('#facc15', 1800);
+          showToast(`🔥 Đã thêm +${added} mẫu xu hướng mới vào Kho Mẫu!`);
+        } catch (err) {
+          if (note) note.textContent = `❌ Lỗi quét mẫu: ${err.message}`;
+          showToast(`Lỗi quét mẫu: ${err.message}`);
+        } finally {
+          btn.disabled = false;
+          btn.textContent = '🔄 Quét & Thêm Mẫu Mới (+6)';
         }
       });
     }
@@ -3036,14 +3192,15 @@
   function renderHomeSyncedTemplates() {
     const wrap = $('heroSyncedTemplates');
     if (!wrap) return;
-    const picked = VIDEO_TEMPLATES.slice(0, 3);
+    const all = getActiveTemplates();
+    const picked = all.slice(0, 3);
     wrap.innerHTML = picked
       .map(
         (t) => `
       <button type="button" class="hero-sync-card" data-hero-tpl="${escapeHtml(t.id)}" title="Bấm để dùng ngay mẫu ${escapeHtml(t.title)}">
         ${t.previewImg ? `<img src="${escapeHtml(t.previewImg)}" alt="${escapeHtml(t.title)}" loading="lazy" />` : ''}
         <div class="sync-scrim"></div>
-        <span>${escapeHtml(t.hotBadge || t.ratio)} • ${escapeHtml(t.transitionStyle)}</span>
+        <span>${escapeHtml(t.sourcePlatform || t.hotBadge || t.ratio)} • ${escapeHtml(t.transitionStyle)}</span>
         <strong>${escapeHtml(t.title)}</strong>
       </button>`
       )
@@ -3051,7 +3208,7 @@
 
     wrap.querySelectorAll('[data-hero-tpl]').forEach((card) => {
       card.addEventListener('click', () => {
-        const tpl = VIDEO_TEMPLATES.find((x) => x.id === card.dataset.heroTpl);
+        const tpl = getActiveTemplates().find((x) => x.id === card.dataset.heroTpl);
         if (!tpl) return;
         applyTemplatePreset(tpl);
         state.brain.ratioMode = tpl.ratio || 'auto';
@@ -3072,15 +3229,15 @@
     if (!ctx) return;
 
     const TREND_INPUTS = [
-      { label: 'B-ROLL CẬN CẢNH', color: '#38bdf8' },
-      { label: 'PIP CHUYÊN GIA', color: '#facc15' },
-      { label: 'GIẬT BEAT 2026', color: '#a855f7' },
-      { label: 'WHIP PAN / ZOOM', color: '#34d399' },
-      { label: 'AUTO NHẠC NỀN', color: '#fb923c' }
+      { label: 'CAPCUT TRENDS', color: '#38bdf8' },
+      { label: 'TIKTOK CREATIVE', color: '#facc15' },
+      { label: 'ENVATO / MOTION', color: '#a855f7' },
+      { label: 'MIXKIT / CANVA', color: '#34d399' },
+      { label: 'IG REELS VIRAL', color: '#fb923c' }
     ];
 
     const SYNC_OUTPUTS = [
-      { label: 'KHO MẪU 9:16', color: '#facc15', val: () => `${VIDEO_TEMPLATES.length} MẪU` },
+      { label: 'KHO MẪU LIVE', color: '#facc15', val: () => `${getActiveTemplates().length} MẪU` },
       { label: 'B-ROLL AI', color: '#00e5ff', val: () => 'KHỚP 100%' },
       { label: 'NHẠC DUCKING', color: '#34d399', val: () => 'AUTO SYNC' },
       { label: 'CAPCUT FX', color: '#a855f7', val: () => 'READY' }
@@ -3132,13 +3289,14 @@
       angle += dt * 1.45;
 
       // Cycle live trend update banner every 3.2s
-      const idx = Math.floor(now / 3200) % VIDEO_TEMPLATES.length;
+      const activeList = getActiveTemplates();
+      const idx = Math.floor(now / 3200) % Math.max(1, activeList.length);
       if (idx !== lastBannerIdx) {
         lastBannerIdx = idx;
-        const t = VIDEO_TEMPLATES[idx];
+        const t = activeList[idx];
         const pill = $('heroBrainSyncPill');
         if (pill && t) {
-          pill.textContent = `🔄 Đang cập nhật vào Kho Mẫu: ${t.title} (${t.transitionStyle} • ${t.effectPreset})`;
+          pill.textContent = `🔄 [${t.sourcePlatform || 'AI Sync'}] Đã cập nhật vào Kho Mẫu: ${t.title} (${t.transitionStyle} • ${t.effectPreset})`;
         }
       }
 
@@ -3322,7 +3480,7 @@
 
     const OUTPUT_NODES = [
       { label: 'PRO SCORE', color: '#00e5ff', getVal: () => (state.brain.lastPlan?.proScoreAfter ? `${state.brain.lastPlan.proScoreAfter}/10` : 'LIVE') },
-      { label: 'KHO MẪU', color: '#facc15', getVal: () => (state.brain.selectedTemplate ? 'SYNCED' : `${VIDEO_TEMPLATES.length} MẪU`) },
+      { label: 'KHO MẪU', color: '#facc15', getVal: () => (state.brain.selectedTemplate ? 'SYNCED' : `${getActiveTemplates().length} MẪU`) },
       { label: 'B-ROLL/SFX', color: '#a855f7', getVal: () => (state.brain.lastPlan?.storyboard?.brollBeats ? `${state.brain.lastPlan.storyboard.brollBeats.length} CUT` : 'AUTO') },
       { label: 'MP4 STREAM', color: '#34d399', getVal: () => (state.brain.livePct ? `${state.brain.livePct}%` : (state.brain.lastResult ? 'DONE' : 'READY')) }
     ];
@@ -4155,6 +4313,7 @@
   initNeuralCanvas();
   renderHomeSyncedTemplates();
   initHeroBrainRenderer();
+  loadLiveTemplates();
   renderWaveform(15, []);
   bindEvents();
   checkSessionAndLoad();
