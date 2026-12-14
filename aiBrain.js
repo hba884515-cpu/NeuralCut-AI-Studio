@@ -624,18 +624,21 @@ async function measureAndPlanWithBrain({ inputPath, workDir, bgmDir = '', direct
     ]
   };
 
-  const models = ['gemini-4-hydrogen', 'gemini-3.5-flash-lite'];
+  const models = ['gemini-3.5-flash-lite'];
   for (const model of models) {
     try {
-      const interaction = await ai.interactions.create({
-        model,
-        input: inputBlocks,
-        response_format: {
-          type: 'text',
-          mime_type: 'application/json',
-          schema
-        }
-      });
+      const interaction = await Promise.race([
+        ai.interactions.create({
+          model,
+          input: inputBlocks,
+          response_format: {
+            type: 'text',
+            mime_type: 'application/json',
+            schema
+          }
+        }),
+        new Promise((_, rej) => setTimeout(() => rej(new Error('GEMINI_BRAIN_TIMEOUT')), 18000))
+      ]);
       const parsed = parseJsonLoose(interaction && interaction.output_text);
       if (parsed && parsed.category) {
         const cleanSegs = Array.isArray(parsed.segments)
@@ -775,30 +778,33 @@ async function analyzeReferenceStyle({ inputPath, workDir }) {
         mime_type: 'image/jpeg'
       }))
     ];
-    const r = await ai.interactions.create({
-      model: 'gemini-3.5-flash-lite',
-      input: inputBlocks,
-      response_format: {
-        type: 'text',
-        mime_type: 'application/json',
-        schema: {
-          type: 'object',
-          properties: {
-            styleName: { type: 'string' },
-            directorMode: { type: 'string' },
-            transitionStyle: { type: 'string' },
-            secondaryTransition: { type: 'string' },
-            videoEffect: { type: 'string' },
-            effectPreset: { type: 'string' },
-            titleAnim: { type: 'string' },
-            stickerBadge: { type: 'string' },
-            logoEndCard: { type: 'boolean' },
-            summary: { type: 'string' }
-          },
-          required: ['styleName', 'directorMode', 'transitionStyle', 'effectPreset', 'summary']
+    const r = await Promise.race([
+      ai.interactions.create({
+        model: 'gemini-3.5-flash-lite',
+        input: inputBlocks,
+        response_format: {
+          type: 'text',
+          mime_type: 'application/json',
+          schema: {
+            type: 'object',
+            properties: {
+              styleName: { type: 'string' },
+              directorMode: { type: 'string' },
+              transitionStyle: { type: 'string' },
+              secondaryTransition: { type: 'string' },
+              videoEffect: { type: 'string' },
+              effectPreset: { type: 'string' },
+              titleAnim: { type: 'string' },
+              stickerBadge: { type: 'string' },
+              logoEndCard: { type: 'boolean' },
+              summary: { type: 'string' }
+            },
+            required: ['styleName', 'directorMode', 'transitionStyle', 'effectPreset', 'summary']
+          }
         }
-      }
-    });
+      }),
+      new Promise((_, rej) => setTimeout(() => rej(new Error('GEMINI_CLONE_TIMEOUT')), 15000))
+    ]);
     const parsed = parseJsonLoose(r && r.output_text);
     if (parsed && parsed.directorMode) return { ...fallbackDna, ...parsed };
   } catch (_) {}
