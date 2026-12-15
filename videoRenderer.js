@@ -634,7 +634,7 @@ async function runAutoEditJob(options = {}, onProgress = () => {}) {
     autoSubtitles = true,
     manualSubtitlesText = '',
     subSegmentsOverride = null,
-    subTheme = 'tiktok_gold',
+    subTheme = 'viral_highlight',
     subtitlePosition = 'bottom',
     titleAnim = 'pop_bounce',
     stickerBadge = 'none',
@@ -654,12 +654,14 @@ async function runAutoEditJob(options = {}, onProgress = () => {}) {
     enableLogoEndCard = false,
     userBrollPaths = [],
     subjectTrack = [],
+    variantLabels = [],
     productRefFramePath = '',
     brollPolicy = 'allow_ai_stock',
     sfxDir = path.join(__dirname, 'sfx')
   } = options;
 
   let normalizedTrack = Array.isArray(subjectTrack) ? subjectTrack.map((t) => ({ ...t })) : [];
+  let normalizedVariantLabels = Array.isArray(variantLabels) ? variantLabels.map((v) => ({ ...v })) : [];
 
   let inputPath = path.resolve(rawInputPath);
   const outputPath = path.resolve(rawOutputPath);
@@ -755,6 +757,11 @@ async function runAutoEditJob(options = {}, onProgress = () => {}) {
         .map((t) => ({ ...t, startSec: remapTs(t.startSec), endSec: remapTs(t.endSec) }))
         .filter((t) => t.endSec > t.startSec + 0.1);
     }
+    if (normalizedVariantLabels.length > 0) {
+      normalizedVariantLabels = normalizedVariantLabels
+        .map((v) => ({ ...v, startSec: remapTs(v.startSec), endSec: remapTs(v.endSec) }))
+        .filter((v) => v.endSec > v.startSec + 0.3);
+    }
   }
 
   const resolveTrackFocus = (ts) => {
@@ -815,7 +822,10 @@ async function runAutoEditJob(options = {}, onProgress = () => {}) {
       .map((s) => ({
         startSec: Math.max(0, Number(s.startSec) || 0),
         endSec: Math.max(0.25, Number(s.endSec) || 0),
-        text: String(s.text || '').trim()
+        text: String(s.text || '').trim(),
+        keywords: Array.isArray(s.keywords) ? s.keywords : [],
+        position: s.position || '',
+        emphasisScale: Number.isFinite(Number(s.emphasisScale)) ? Number(s.emphasisScale) : 1.0
       }))
       .filter((s) => s.text && s.endSec > s.startSec + 0.12)
       .sort((a, b) => a.startSec - b.startSec);
@@ -839,7 +849,15 @@ async function runAutoEditJob(options = {}, onProgress = () => {}) {
     segments = normalizeSubTiming(buildSegmentsFromText(manualSubtitlesText, clipProbe.durationSec));
   }
 
-  if (autoSubtitles && clipProbe.hasAudio && (segments.length === 0 || (clipProbe.durationSec >= 9 && segments.length <= 1))) {
+  const lastSubEnd = segments.length > 0 ? Math.max(...segments.map((s) => Number(s.endSec) || 0)) : 0;
+  const coveredSubDur = segments.reduce((acc, s) => acc + Math.max(0, (Number(s.endSec) || 0) - (Number(s.startSec) || 0)), 0);
+  const incompleteSpeechSubs =
+    segments.length === 0 ||
+    (clipProbe.durationSec >= 9 && segments.length <= 1) ||
+    (clipProbe.durationSec >= 18 && lastSubEnd < clipProbe.durationSec * 0.55) ||
+    (clipProbe.durationSec >= 20 && (coveredSubDur < clipProbe.durationSec * 0.58 || segments.length < Math.floor(clipProbe.durationSec / 7.5)));
+
+  if (autoSubtitles && (!manualSubtitlesText || !manualSubtitlesText.trim()) && clipProbe.hasAudio && incompleteSpeechSubs) {
     try {
       onProgress('Đang tách âm thanh để Gemini AI nghe & đồng bộ phụ đề theo từng chữ nói...');
       const mp3Path = path.join(workDir, 'speech.mp3');
@@ -871,7 +889,10 @@ async function runAutoEditJob(options = {}, onProgress = () => {}) {
   let directorChunks = [];
 
   if (hasDirectorPlan && activeStoryboard) {
-    const rawBrolls = enableBroll ? (activeStoryboard.brollBeats || []).slice(0, IS_CLOUD ? 2 : 3) : [];
+    const allBeats = Array.isArray(activeStoryboard.brollBeats) ? activeStoryboard.brollBeats : [];
+    const rawBrolls = enableBroll
+      ? allBeats.slice(0, IS_CLOUD ? 2 : 4)
+      : allBeats.filter((b) => b.isSourceCrop).slice(0, IS_CLOUD ? 2 : 4);
     const rawPunches = enablePunchIn ? (activeStoryboard.punchInBeats || []).slice(0, IS_CLOUD ? 3 : 5) : [];
     directorChunks = buildDirectorChunks(clipProbe.durationSec, rawBrolls, rawPunches, xfadeDur);
 
@@ -898,13 +919,14 @@ async function runAutoEditJob(options = {}, onProgress = () => {}) {
           focusPoint: trackedFocus,
           videoTitle,
           coreEntity,
-          brollPolicy
+          brollPolicy: beatCopy.isSourceCrop ? 'authentic_only' : brollPolicy
         });
         ch.brollClipPath = clipOut;
         brollClips.push(clipOut);
         brollSources.push({
           topic: ch.broll.topic || `Cảnh ${i + 1}`,
-          sourceType: beatCopy._resolvedSourceType || 'source_bcam'
+          sourceType: beatCopy._resolvedSourceType || 'source_bcam',
+          isTrackedCrop: Boolean(beatCopy._isTrackedCrop || beatCopy.isSourceCrop)
         });
       }
     }
@@ -923,7 +945,7 @@ async function runAutoEditJob(options = {}, onProgress = () => {}) {
     }
   }
 
-  // Build ASS subtitles + Video 5 style two-tone Keyword Callouts
+  // Build ASS subtitles + Video 5 style two-tone Keyword Callouts + Variant Comparison Badges
   const finalHook = (hookText && hookText.trim()) ? hookText.trim() : generatedHook;
   const keywordCallouts = hasDirectorPlan && activeStoryboard && Array.isArray(activeStoryboard.keywordCallouts)
     ? activeStoryboard.keywordCallouts
@@ -932,6 +954,7 @@ async function runAutoEditJob(options = {}, onProgress = () => {}) {
   const hasAssOverlay = Boolean(
     segments.length > 0 ||
     keywordCallouts.length > 0 ||
+    normalizedVariantLabels.length > 0 ||
     finalHook ||
     (watermarkText && watermarkText.trim()) ||
     (stickerBadge && stickerBadge !== 'none')
@@ -944,6 +967,8 @@ async function runAutoEditJob(options = {}, onProgress = () => {}) {
       durationSec: clipProbe.durationSec,
       segments,
       callouts: keywordCallouts,
+      variantLabels: normalizedVariantLabels,
+      subjectTrack: normalizedTrack,
       hookText: finalHook,
       watermarkText: watermarkText ? watermarkText.trim() : '',
       theme: subTheme,
@@ -1033,12 +1058,15 @@ async function runAutoEditJob(options = {}, onProgress = () => {}) {
       if (ch.kind === 'main_wide') {
         vFilters.push(`[ms${i}]trim=start=${ch.start}:end=${tailEnd},setpts=PTS-STARTPTS,fps=${safeFps},setsar=1,format=yuv420p[seg${i}]`);
       } else if (ch.kind === 'main_punch') {
-        const delta = Math.max(0.08, Math.min(0.14, (Number(ch.punch && ch.punch.scale) || 1.11) - 1.0));
+        const delta = Math.max(0.08, Math.min(0.16, (Number(ch.punch && ch.punch.scale) || 1.11) - 1.0));
         const framesTotal = Math.max(12, Math.round(segDur * safeFps));
         const pTrack = resolveTrackFocus((ch.start + ch.end) * 0.5);
         const pCx = Number.isFinite(Number(ch.punch?.focusCx)) ? Math.max(0.15, Math.min(0.85, Number(ch.punch.focusCx))) : pTrack.cx;
         const pCy = Number.isFinite(Number(ch.punch?.focusCy)) ? Math.max(0.15, Math.min(0.85, Number(ch.punch.focusCy))) : pTrack.cy;
-        const easeZoom = `1+${delta.toFixed(3)}*if(lt(in/${framesTotal}\\,0.34)\\,1-pow(1-in/(0.34*${framesTotal})\\,3)\\,if(lt(in/${framesTotal}\\,0.74)\\,1\\,1-pow(min(1\\,(in/${framesTotal}-0.74)/0.26)\\,2)))`;
+        const isZoomOut = ch.punch?.zoomType === 'zoom_out';
+        const easeZoom = isZoomOut
+          ? `1+${delta.toFixed(3)}*(1-pow(min(1\\,in/${framesTotal})\\,1.45))`
+          : `1+${delta.toFixed(3)}*if(lt(in/${framesTotal}\\,0.34)\\,1-pow(1-in/(0.34*${framesTotal})\\,3)\\,if(lt(in/${framesTotal}\\,0.74)\\,1\\,1-pow(min(1\\,(in/${framesTotal}-0.74)/0.26)\\,2)))`;
         vFilters.push(
           `[ms${i}]fps=${safeFps},trim=start=${ch.start}:end=${tailEnd},setpts=PTS-STARTPTS,scale=${zoomUpW}:${zoomUpH}:flags=fast_bilinear,zoompan=z='${easeZoom}':x='iw*${pCx.toFixed(3)}-(iw/zoom*${pCx.toFixed(3)})':y='ih*${pCy.toFixed(3)}-(ih/zoom*${pCy.toFixed(3)})':d=1:s=${W}x${H}:fps=${safeFps},setsar=1,format=yuv420p[seg${i}]`
         );

@@ -203,7 +203,7 @@ async function verifyBrollImageMatchesSubject(imgPath, {
         if (m) {
           const parsed = JSON.parse(m[0]);
           if (parsed && typeof parsed.match === 'boolean') {
-            if (hasRef && typeof parsed.formMatchScore === 'number' && parsed.formMatchScore < 0.65) {
+            if (hasRef && typeof parsed.formMatchScore === 'number' && parsed.formMatchScore < 0.72) {
               return false;
             }
             return parsed.match;
@@ -214,7 +214,8 @@ async function verifyBrollImageMatchesSubject(imgPath, {
       }
     }
   } catch (_) {}
-  return true;
+  // Fail-closed: if unsure or verification failed, reject external image so real source footage is used instead
+  return false;
 }
 
 function fetchJson(url, timeoutMs = 6000) {
@@ -408,12 +409,15 @@ async function buildBrollClipSegment({
 
     const isRealSourceVideo = sourceVideoPath && fs.existsSync(sourceVideoPath) && !/\.(png|jpe?g|webp)$/i.test(sourceVideoPath);
     if (!verifiedOk && isRealSourceVideo) {
-      // Authentic 2nd-Camera (B-Cam) MOVING close-up cut centered on tracked product/subject!
+      // Tracked Close-Up Crop cut directly from user's real footage (never claiming to be a separate camera)
       try {
         const srcProbe = await probeVideo(sourceVideoPath);
         const srcDur = Math.max(1.5, Number(srcProbe?.durationSec) || 6);
         const grabStart = Math.max(0.15, Math.min(Math.max(0.15, srcDur - dur - 0.1), Number(beat.startSec) || 1.2));
-        const vfBCam = `crop=trunc(iw*0.68/2)*2:trunc(ih*0.68/2)*2:trunc(min(iw-iw*0.68\\,max(0\\,iw*${trackCx.toFixed(3)}-iw*0.34))/2)*2:trunc(min(ih-ih*0.68\\,max(0\\,ih*${trackCy.toFixed(3)}-ih*0.34))/2)*2,scale=${width}:${height}:force_original_aspect_ratio=increase:flags=fast_bilinear,crop=${width}:${height},eq=contrast=1.06:saturation=1.08:brightness=0.01,unsharp=5:5:0.75,setsar=1,fps=${fps},format=yuv420p`;
+        const cScale = Math.max(0.52, Math.min(0.76, Number(beat.cropScale) || 0.66));
+        const halfC = (cScale / 2).toFixed(3);
+        const cStr = cScale.toFixed(2);
+        const vfBCam = `crop=trunc(iw*${cStr}/2)*2:trunc(ih*${cStr}/2)*2:trunc(min(iw-iw*${cStr}\\,max(0\\,iw*${trackCx.toFixed(3)}-iw*${halfC}))/2)*2:trunc(min(ih-ih*${cStr}\\,max(0\\,ih*${trackCy.toFixed(3)}-ih*${halfC}))/2)*2,scale=${width}:${height}:force_original_aspect_ratio=increase:flags=fast_bilinear,crop=${width}:${height},eq=contrast=1.05:saturation=1.06:brightness=0.01,unsharp=5:5:0.7,setsar=1,fps=${fps},format=yuv420p`;
         await runExec(ffmpegPath, [
           '-y', '-hide_banner', '-loglevel', 'error',
           '-ss', grabStart.toFixed(2),
@@ -427,6 +431,7 @@ async function buildBrollClipSegment({
         ], workDir, 45000);
         if (fs.existsSync(outClipPath) && fs.statSync(outClipPath).size > 4000) {
           beat._resolvedSourceType = 'source_bcam';
+          beat._isTrackedCrop = true;
           return outClipPath;
         }
       } catch (_) {}

@@ -344,6 +344,9 @@ function normalizeStoryboardBeats(rawBeats, rawCallouts, probe, directorMode, de
             transitionOut: b.transitionOut || 'fade',
             focusCx: fCx,
             focusCy: fCy,
+            cropScale: Number.isFinite(Number(b.cropScale)) ? +Math.max(0.52, Math.min(0.76, Number(b.cropScale))).toFixed(2) : 0.66,
+            isSourceCrop: Boolean(b.isSourceCrop),
+            variantLabel: String(b.variantLabel || '').trim(),
             userAssetIndex: typeof b.userAssetIndex === 'number' ? b.userAssetIndex : null
           };
         })
@@ -355,7 +358,7 @@ function normalizeStoryboardBeats(rawBeats, rawCallouts, probe, directorMode, de
     brollBeats = [];
   }
 
-  // Deduplicate overlapping B-Roll beats (keep >= 1.2s gap between B-Rolls)
+  // Deduplicate overlapping B-Roll beats (keep >= 1.0s gap between B-Rolls)
   const nonOverlapping = [];
   for (const b of brollBeats) {
     const prev = nonOverlapping[nonOverlapping.length - 1];
@@ -363,11 +366,78 @@ function normalizeStoryboardBeats(rawBeats, rawCallouts, probe, directorMode, de
       nonOverlapping.push(b);
     }
   }
-  brollBeats = nonOverlapping.slice(0, 3);
+  brollBeats = nonOverlapping.slice(0, dur >= 35 ? 4 : 3);
 
-  if (brollBeats.length === 0 && !isImage && needsBroll !== false) {
+  if (brollBeats.length === 0 && !isImage && (needsBroll !== false || dur >= 38)) {
     const leadTrans = mode === 'montage_fast' ? 'zoom' : 'fade';
-    if (dur >= 11.5) {
+    if (dur >= 38) {
+      brollBeats = [
+        {
+          startSec: +(dur * 0.16).toFixed(2),
+          durationSec: 2.2,
+          topic: `Cận cảnh ${detectedSubject || 'chi tiết chính'}`,
+          imagePrompt: `${detectedSubject}, authentic close-up view, crisp natural detail`,
+          searchQuery: detectedSubject || '',
+          syncReason: 'Mở cận cảnh chi tiết sản phẩm/chủ thể từ video gốc',
+          calloutTop: 'CẬN CẢNH',
+          calloutGold: 'CHÂN THỰC',
+          layout: mode === 'pip_expert' ? 'pip_corner' : 'fullscreen',
+          transitionIn: leadTrans,
+          transitionOut: 'fade',
+          isSourceCrop: true,
+          cropScale: 0.64,
+          userAssetIndex: 0
+        },
+        {
+          startSec: +(dur * 0.38).toFixed(2),
+          durationSec: 2.2,
+          topic: `Chi tiết thao tác ${detectedSubject || 'thực tế'}`,
+          imagePrompt: `${detectedSubject}, hands interacting detail close-up, crisp editorial light`,
+          searchQuery: detectedSubject || '',
+          syncReason: 'Cận cảnh crop bám thao tác giữa nội dung chính',
+          calloutTop: 'CHI TIẾT',
+          calloutGold: 'THỰC TẾ',
+          layout: mode === 'pip_expert' ? 'pip_corner' : 'fullscreen',
+          transitionIn: leadTrans,
+          transitionOut: 'fade',
+          isSourceCrop: true,
+          cropScale: 0.66,
+          userAssetIndex: 1
+        },
+        {
+          startSec: +(dur * 0.60).toFixed(2),
+          durationSec: 2.2,
+          topic: `Góc nhìn nổi bật ${detectedSubject || 'sản phẩm'}`,
+          imagePrompt: `${detectedSubject}, highlight feature close-up, authentic color`,
+          searchQuery: detectedSubject || '',
+          syncReason: 'Nhấn đặc điểm nổi bật giúp giữ nhịp hình dưới 10s',
+          calloutTop: 'ĐẶC ĐIỂM',
+          calloutGold: 'NỔI BẬT',
+          layout: mode === 'pip_expert' ? 'pip_corner' : 'fullscreen',
+          transitionIn: leadTrans,
+          transitionOut: 'fade',
+          isSourceCrop: true,
+          cropScale: 0.65,
+          userAssetIndex: 0
+        },
+        {
+          startSec: +(dur * 0.80).toFixed(2),
+          durationSec: 2.1,
+          topic: `Xác nhận chất lượng ${detectedSubject || 'thực tế'}`,
+          imagePrompt: `${detectedSubject}, real detail shot before ending CTA`,
+          searchQuery: detectedSubject || '',
+          syncReason: 'Cận cảnh minh họa chất lượng trước câu chốt cuối',
+          calloutTop: 'CHẤT LƯỢNG',
+          calloutGold: 'RÕ NÉT',
+          layout: mode === 'pip_expert' ? 'pip_corner' : 'fullscreen',
+          transitionIn: leadTrans,
+          transitionOut: 'fade',
+          isSourceCrop: true,
+          cropScale: 0.68,
+          userAssetIndex: 1
+        }
+      ];
+    } else if (dur >= 11.5) {
       brollBeats = [
         {
           startSec: +(dur * 0.20).toFixed(2),
@@ -467,11 +537,12 @@ function normalizeStoryboardBeats(rawBeats, rawCallouts, probe, directorMode, de
         const en = Math.min(dur - 0.8, Math.max(st + 1.5, Math.min(st + 3.2, rawEnd)));
         const sc = Math.max(1.08, Math.min(1.14, Number(p.scale) || 1.11));
         const tracked = resolveFocusAtTime(subjectTrack, (st + en) * 0.5);
+        const zType = String(p.zoomType || '').toLowerCase() === 'zoom_out' ? 'zoom_out' : 'smooth_push';
         return {
           startSec: +st.toFixed(2),
           endSec: +en.toFixed(2),
           scale: +sc.toFixed(2),
-          zoomType: 'smooth_push',
+          zoomType: zType,
           focusCx: Number.isFinite(Number(p.focusCx)) ? +Math.max(0.15, Math.min(0.85, Number(p.focusCx))).toFixed(3) : tracked.cx,
           focusCy: Number.isFinite(Number(p.focusCy)) ? +Math.max(0.15, Math.min(0.85, Number(p.focusCy))).toFixed(3) : tracked.cy,
           reason: String(p.reason || 'Nhấn nhẹ khoảnh khắc đắt giá').trim()
@@ -789,7 +860,7 @@ function buildFallbackBrainPlan({
     backdropTheme: 'dark_clean',
     frameStyle: 'blur_fit',
     speed: 1.0,
-    subTheme: 'tiktok_gold',
+    subTheme: 'viral_highlight',
     titleAnim,
     stickerBadge,
     logoEndCard: false,
@@ -804,12 +875,18 @@ function buildFallbackBrainPlan({
     voiceoverScript: builtScript,
     cutSegments: [],
     segments: autoSegments,
+    narrativeChapters: [
+      { startSec: 0, endSec: +(totalDur * 0.35).toFixed(2), stage: 'hook', summary: hookTitle, recommendedAction: 'hold_wide', reason: 'Mở đầu giới thiệu bối cảnh' },
+      { startSec: +(totalDur * 0.35).toFixed(2), endSec: +(totalDur * 0.78).toFixed(2), stage: 'closeup', summary: detectedSubject, recommendedAction: 'tracked_closeup', reason: 'Nhấn cận cảnh sản phẩm chính' },
+      { startSec: +(totalDur * 0.78).toFixed(2), endSec: +totalDur.toFixed(2), stage: 'cta', summary: 'Chốt thông điệp chính', recommendedAction: 'hold_wide', reason: 'Kết câu tự nhiên' }
+    ],
+    variantLabels: [],
     storyboard: sb,
     reasoningSteps: [
       isImage ? `Chế độ Ảnh → Video AI (${totalDur}s, camera: ${photoCameraMove}).` : `Quét cắt cảnh tự nhiên (${sceneInfo.shotCount || 1} shot) & khóa chủ thể: "${detectedSubject}".`,
       `Đo lường âm thanh: ${hasSpeech ? 'Có giọng nói -> Tắt nhạc nền tự động & J-Cut liên mạch' : 'Tự tạo kịch bản lời đọc AI + lót nhạc nền nhẹ'}.`,
       `Áp dụng Zoom Ease-Out Cubic & ${sb.brollBeats.length} cảnh B-Cam/B-Roll khớp chủ đề.`,
-      `Căn Vùng An Toàn TikTok (+21% đáy, +13% phải) với font Be Vietnam Pro.`
+      `Phụ đề viral_highlight tự né sản phẩm & Vùng An Toàn TikTok với font Be Vietnam Pro.`
     ]
   };
   const fallbackTrack = normalizeSubjectFocusTrack(null, totalDur, detectedSubject);
@@ -966,6 +1043,8 @@ async function measureAndPlanWithBrain({
         '2. Chọn `productRefTimestamp`: mốc giây (trong danh sách timestamps) nhìn thấy rõ nét nhất sản phẩm/chủ thể chính.',
         '3. Gắn `uncertainWindows` (tối đa 3 khoảng giây cần trích thêm ảnh cận cảnh vì khung mờ/thao tác nhanh).',
         '4. Trả về `roughTracks`: vị trí đối tượng quan trọng (face/person/product) dạng tọa độ chuẩn hóa `0.0–1.0` (`cx`, `cy`, `boxW`, `boxH`).',
+        '5. Trả về `handProductMoments`: những khoảnh khắc ĐẮT GIÁ tay chạm vào sản phẩm, cầm sản phẩm hoặc đưa sản phẩm lại gần camera (startSec, endSec, cx, cy, momentType: "hand_touch"|"hold_bundle"|"bring_near_cam"|"compare_side_by_side", note).',
+        '6. Trả về `productVariants`: nếu video đang so sánh 2+ loại sản phẩm (vd 2 loại miến khác nhau), liệt kê tên ngắn & vị trí (label, cx, cy, startSec, endSec). Nếu chỉ có 1 sản phẩm thì trả [].',
         `Timestamps ứng với các ảnh theo thứ tự: [${stage1Frames.map((f) => `${f.ts}s`).join(', ')}].`
       ].filter(Boolean).join('\n');
 
@@ -1007,9 +1086,38 @@ async function measureAndPlanWithBrain({
               },
               required: ['startSec', 'endSec', 'cx', 'cy', 'targetType']
             }
+          },
+          handProductMoments: {
+            type: 'array',
+            items: {
+              type: 'object',
+              properties: {
+                startSec: { type: 'number' },
+                endSec: { type: 'number' },
+                cx: { type: 'number' },
+                cy: { type: 'number' },
+                momentType: { type: 'string' },
+                note: { type: 'string' }
+              },
+              required: ['startSec', 'endSec', 'cx', 'cy', 'momentType']
+            }
+          },
+          productVariants: {
+            type: 'array',
+            items: {
+              type: 'object',
+              properties: {
+                label: { type: 'string' },
+                cx: { type: 'number' },
+                cy: { type: 'number' },
+                startSec: { type: 'number' },
+                endSec: { type: 'number' }
+              },
+              required: ['label', 'cx', 'cy']
+            }
           }
         },
-        required: ['coreEntity', 'productRefTimestamp', 'uncertainWindows', 'roughTracks']
+        required: ['coreEntity', 'productRefTimestamp', 'uncertainWindows', 'roughTracks', 'handProductMoments', 'productVariants']
       };
       const s1Res = await Promise.race([
         ai.interactions.create({
@@ -1098,28 +1206,34 @@ async function measureAndPlanWithBrain({
     `Thông số đầu vào: ${probe.width}x${probe.height}, thời lượng mục tiêu ${probe.durationSec}s, hasAudio=${probe.hasAudio}, isImage=${isImage}. Chế độ đạo diễn yêu cầu: "${directorMode}".`,
     brollListText,
     '7 NGUYÊN TẮC TƯ DUY ĐỂ EDIT CHÂN THẬT NHƯ CON NGƯỜI:',
-    '1. TỰ SUY LUẬN ĐỘC LẬP (Không rập khuôn): Tự nghe lời nói & nhìn khung hình thực tế xem video có cần hiệu ứng/B-Roll/Zoom không. Nếu giữ nguyên cảnh quay đã rất đẹp và chân thực -> không chèn thêm rác.',
+    '1. TỰ SUY LUẬN ĐỘC LẬP (Không rập khuôn): Tự nghe lời nói & nhìn khung hình thực tế xem video có cần hiệu ứng/B-Roll/Zoom không. Nếu giữ nguyên cảnh quay đã rất đẹp và chân thực -> giữ nguyên cảnh (`hold_wide`), không nhồi kỹ xảo.',
     '2. KHÓA CHẶT ĐỐI TƯỢNG CỐT LÕI (coreEntity) & MINH HỌA B-ROLL CHÍNH XÁC 100%:',
     '   - Trích xuất coreEntity (vd: "miến dong Việt Nam - sợi trong/xám từ tinh bột dong riềng, KHÔNG phải mì tôm vàng").',
-    '   - Nếu video nói về MIẾN / MIẾN DONG: imagePrompt PHẢI mô tả "translucent grey-white thin Vietnamese dong glass vermicelli strands (mien dong), natural rustic culinary photography, STRICTLY NO yellow curly instant noodles, NO ramen, NO spaghetti, NO mi tom", searchQuery="cellophane glass vermicelli noodles".',
+    '   - Chỉ gợi ý ảnh B-Roll khi thực sự cần minh họa và khớp form/chất liệu sản phẩm tham chiếu. Nếu không chắc chắn ảnh ngoài giống 100% -> ưu tiên dùng `tracked_closeup` crop trực tiếp từ cảnh thật (đánh dấu isSourceCrop=true) hoặc bỏ qua B-Roll.',
     '   - Tuyệt đối KHÔNG dùng hình công nghệ/neon/trừu tượng cho video ẩm thực/bán hàng thực tế. Mỗi B-Roll đặt đúng giây lời nói nhắc tới chi tiết đó (syncReason).',
-    '3. LÚC NÀO NÊN PHÓNG TO (Zoom-In) & LÚC NÀO PHẢI DỪNG (punchInBeats):',
+    '3. CHỦ ĐỘNG QUYẾT ĐỊNH ZOOM IN / ZOOM OUT / GIỮ CẢNH (`punchInBeats`):',
     '   - Không bao giờ phóng to thu nhỏ theo chu kỳ đều đặn vô cảm!',
-    '   - CHỈ đưa vào `punchInBeats` [{startSec, endSec, scale, zoomType, reason}] (scale nhẹ vừa mắt từ 1.09 đến 1.13, dài 1.6s–2.8s) tại khoảnh khắc ĐẮT GIÁ: lúc người nói chốt câu quan trọng/con số/giơ sản phẩm nhỏ ra trước máy VÀ góc quay đang đủ rộng để phóng nhẹ không mất đầu/trán.',
-    '   - PHẢI DỪNG PHÓNG (trả [] hoặc ít đi) nếu cảnh đã quay cận mặt, cảnh đang lia máy rung lắc, lúc cảm xúc lắng đọng tự nhiên, hoặc ngay cạnh đoạn đã có B-Roll.',
-    '4. VĂN BẢN PHỤ ĐỀ KHÍT TỪNG NHỊP GIỌNG NÓI (segments) & CHỮ HIỆN ĐẠI:',
-    '   - Nghe kỹ audio và chép lại chuẩn từng câu nói tiếng Việt. Chia mỗi segment thật gọn **3 đến 6 từ** (1.2s–2.6s), `startSec` khớp đúng lúc chữ đầu vừa phát âm và `endSec` kết thúc ngay khi dứt hơi (tuyệt đối không giữ chữ cũ trùm sang khoảng lặng hoặc lệch tiếng).',
-    '   - `hookTitle`: 3–6 từ tinh gọn hiện đại, đúng 100% tiêu đề. `keywordCallouts`: tối đa 2–3 cụm từ 2–4 từ nhấn đúng trọng tâm lời nói.',
-    '5. NHẠC NỀN — THÀ KHÔNG CHO CÒN HƠN SAI (needsBgm, hasExistingMusic):',
+    '   - Hỗ trợ `zoomType`: `"smooth_push"` (zoom in nhẹ 1.09–1.13x khi chốt ý hoặc đưa sản phẩm nhỏ ra trước máy) HOẶC `"zoom_out"` (zoom out từ 1.12x về 1.00x khi mở rộng không gian/kết cảnh).',
+    '   - PHẢI DỪNG PHÓNG nếu cảnh đã quay cận, đang lia máy rung, hoặc đã cắt `tracked_closeup`.',
+    '4. PHỤ ĐỀ BIÊN TẬP HIỆN ĐẠI (`segments`) & CẤM BỊA THÔNG TIN:',
+    '   - Nghe kỹ audio và chép chuẩn từng câu tiếng Việt (3–6 từ/nhịp, 1.2s–2.6s).',
+    '   - Mỗi segment điền `keywords` (1–2 từ khóa đắt giá ĐÃ CÓ TRONG CÂU để tô màu nhấn), `position` (`"top"` | `"middle"` | `"bottom"` — ĐẨY LÊN `"top"` NẾU TAY/SẢN PHẨM ĐANG Ở PHẦN DƯỚI KHUNG HÌNH), và `emphasisScale` (1.0 bình thường, 1.08 câu chốt/hook).',
+    '   - Chọn `subTheme = "viral_highlight"` (chữ trắng viền sạch + tô vàng từ khóa, KHÔNG hộp đen dày cộm).',
+    '   - TUYỆT ĐỐI KHÔNG tự bịa giá bán (vd 99k, 150k), khuyến mại, % giảm giá hoặc thông số kỹ thuật nếu người nói KHÔNG nhắc tới và người dùng KHÔNG nhập.',
+    '5. NHẠC NỀN — THÀ KHÔNG CHO CÒN HƠN SAI (`needsBgm`, `hasExistingMusic`):',
     '   - Nếu video CÓ NGƯỜI NÓI / BÁN HÀNG / CHIA SẺ ĐỜI THỰC / ÂM THANH TỰ NHIÊN hoặc đã có nhạc -> ĐẶT `needsBgm = false`! Chỉ đặt `needsBgm = true` khi video câm hoặc montage thuần nhạc.',
-    '6. HIỆU ỨNG & CHUYỂN CẢNH VỪA MẮT (videoEffect, transitionStyle, recommendedTransitionMood):',
-    '   - Ưu tiên `videoEffect = "none"` (hoặc `"sharpen"` rất nhẹ), chuyển cảnh dịu `fade` / `smoothleft` (`recommendedTransitionMood = "gentle"`), `stickerBadge = "none"`. Cấm `glitch`, `vhs`, `rgb_split`, `camera_shake`, `blur` với video đời thực/bán hàng.',
-    '7. CẮT ĐOẠN THỪA THÔNG MINH (cutSegments) & TỶ LỆ (`recommendedRatio`):',
-    '   - Chỉ đưa vào `cutSegments` đoạn thật sự thừa (setup máy quay đầu/cuối, vấp lặp từ, khoảng lặng chết >0.8s). Không bao giờ cắt ngang chữ đang nói.',
-    '8. OBJECT / FACE / PRODUCT TRACKING (`subjectFocusTrack`) & SMART REFRAMING:',
-    '   - Phân tích vị trí khuôn mặt, người VÀ SẢN PHẨM CHÍNH xuyên suốt thời lượng! Nếu sản phẩm (vd: quần âu đen, gói miến, chai serum) nằm lệch trái/phải (`cx = 0.28` hoặc `0.72`), PHẢI ghi vào `subjectFocusTrack` `[{startSec, endSec, cx, cy, boxW, boxH, targetType: "face"|"person"|"product", label}]` (tọa độ chuẩn hóa `0.0–1.0`) VÀ gắn `focusCx`, `focusCy` tương ứng cho từng `brollBeats` và `punchInBeats` để hệ thống Smart Reframing & B-Cam crop đúng đối tượng, KHÔNG cắt mất sản phẩm!',
+    '6. HIỆU ỨNG & CHUYỂN CẢNH VỪA MẮT (`videoEffect`, `transitionStyle`, `recommendedTransitionMood`):',
+    '   - Ưu tiên `videoEffect = "none"` (hoặc `"sharpen"` nhẹ), chuyển cảnh dịu `fade` / `smoothleft` (`recommendedTransitionMood = "gentle"`), `stickerBadge = "none"`.',
+    '7. CẮT ĐOẠN THỪA THÔNG MINH (`cutSegments`) & TỶ LỆ (`recommendedRatio`):',
+    '   - Chỉ đưa vào `cutSegments` đoạn thật sự thừa (setup máy đầu/cuối, vấp lặp từ, khoảng lặng chết >0.8s).',
+    '8. OBJECT / HAND / PRODUCT TRACKING (`subjectFocusTrack`) & TẬN DỤNG KHOẢNH KHẮC ĐẸP:',
+    '   - Tracking cả mặt, người, TAY CHẠM SẢN PHẨM và SẢN PHẨM ĐƯA GẦN CAMERA (`cx`, `cy`, `boxW`, `boxH`).',
+    '9. TƯ DUY DỰNG HÌNH & SO SÁNH SẢN PHẨM (`narrativeChapters`):',
+    '   - Chia video thành các chương có ý nghĩa (`stage`: `"hook"` | `"intro"` | `"features"` | `"compare_variants"` | `"hand_closeup"` | `"experience"` | `"proof"` | `"cta"`). Không ép đủ 6 phần nếu video không có.',
+    '   - KHI VIDEO GIỚI THIỆU / SO SÁNH 2+ LOẠI SẢN PHẨM (vd 2 loại miến): lập kế hoạch: `hold_wide` (toàn cảnh hai loại) -> `tracked_closeup` (crop bám đúng Loại 1 + `overlayLabel="LOẠI 1: ..."`) -> `tracked_closeup` (crop bám đúng Loại 2 + `overlayLabel="LOẠI 2: ..."`) -> `hold_wide`/`zoom_out`.',
+    '   - Khi có khoảnh khắc tay chạm/cầm sản phẩm đẹp từ Stage-1: gắn `recommendedAction = "tracked_closeup"` hoặc `"zoom_in"` đúng tọa độ bàn tay/sản phẩm đó!',
     stage1Summary
-      ? `DỮ LIỆU SÀNG LỌC STAGE-1 (${FLASH_LITE_MODEL}): coreEntity="${stage1Summary.coreEntity || ''}", productRefTimestamp=${stage1Summary.productRefTimestamp || 0}s, roughTracks=${JSON.stringify((stage1Summary.roughTracks || []).slice(0, 6))}.`
+      ? `DỮ LIỆU STAGE-1 (${FLASH_LITE_MODEL}): coreEntity="${stage1Summary.coreEntity || ''}", productRefTimestamp=${stage1Summary.productRefTimestamp || 0}s, handMoments=${JSON.stringify((stage1Summary.handProductMoments || []).slice(0, 5))}, variants=${JSON.stringify((stage1Summary.productVariants || []).slice(0, 4))}, roughTracks=${JSON.stringify((stage1Summary.roughTracks || []).slice(0, 6))}.`
       : '',
     `Các ảnh đính kèm (${framesWithMeta.length} khung lấy mẫu theo cảnh & điểm chi tiết) tương ứng mốc: [${framesWithMeta.map((f) => `${f.ts}s(${f.tag})`).join(', ')}].`,
     'TRẢ VỀ ĐẦY ĐỦ JSON ĐÚNG SCHEMA.'
@@ -1210,6 +1324,25 @@ async function measureAndPlanWithBrain({
           required: ['startSec', 'endSec', 'cx', 'cy', 'targetType']
         }
       },
+      narrativeChapters: {
+        type: 'array',
+        items: {
+          type: 'object',
+          properties: {
+            startSec: { type: 'number' },
+            endSec: { type: 'number' },
+            stage: { type: 'string' },
+            summary: { type: 'string' },
+            recommendedAction: { type: 'string' },
+            overlayLabel: { type: 'string' },
+            focusCx: { type: 'number' },
+            focusCy: { type: 'number' },
+            subPosition: { type: 'string' },
+            reason: { type: 'string' }
+          },
+          required: ['startSec', 'endSec', 'stage', 'recommendedAction', 'reason']
+        }
+      },
       cutSegments: {
         type: 'array',
         items: {
@@ -1256,6 +1389,9 @@ async function measureAndPlanWithBrain({
             transitionOut: { type: 'string' },
             focusCx: { type: 'number' },
             focusCy: { type: 'number' },
+            cropScale: { type: 'number' },
+            isSourceCrop: { type: 'boolean' },
+            variantLabel: { type: 'string' },
             userAssetIndex: { type: 'number' }
           },
           required: ['startSec', 'durationSec', 'topic', 'imagePrompt', 'searchQuery', 'layout']
@@ -1282,7 +1418,10 @@ async function measureAndPlanWithBrain({
           properties: {
             startSec: { type: 'number' },
             endSec: { type: 'number' },
-            text: { type: 'string' }
+            text: { type: 'string' },
+            keywords: { type: 'array', items: { type: 'string' } },
+            position: { type: 'string' },
+            emphasisScale: { type: 'number' }
           },
           required: ['startSec', 'endSec', 'text']
         }
@@ -1319,6 +1458,7 @@ async function measureAndPlanWithBrain({
       'needsVoiceover',
       'voiceoverReason',
       'subjectFocusTrack',
+      'narrativeChapters',
       'cutSegments',
       'punchInBeats',
       'brollBeats',
@@ -1329,7 +1469,9 @@ async function measureAndPlanWithBrain({
 
   const models = getStage2Models();
   for (const model of models) {
-    const modelTimeoutMs = model === FLASH_PLANNER_MODEL ? 9500 : 24000;
+    const modelTimeoutMs = model === FLASH_PLANNER_MODEL
+      ? 9500
+      : (frames.length >= 10 || mp3Path ? 60000 : 32000);
     try {
       const interaction = await Promise.race([
         ai.interactions.create({
@@ -1350,7 +1492,10 @@ async function measureAndPlanWithBrain({
               .map(s => ({
                 startSec: Math.max(0, Number(s.startSec) || 0),
                 endSec: Math.max(0.2, Number(s.endSec) || 0),
-                text: String(s.text || '').trim()
+                text: String(s.text || '').trim(),
+                keywords: Array.isArray(s.keywords) ? s.keywords.map(k => String(k || '').trim()).filter(Boolean) : [],
+                position: ['top', 'middle', 'bottom'].includes(String(s.position || '').toLowerCase()) ? String(s.position).toLowerCase() : '',
+                emphasisScale: Number.isFinite(Number(s.emphasisScale)) ? +Math.max(0.92, Math.min(1.14, Number(s.emphasisScale))).toFixed(2) : 1.0
               }))
               .filter(s => s.text && s.endSec > s.startSec)
               .sort((a, b) => a.startSec - b.startSec)
@@ -1369,9 +1514,13 @@ async function measureAndPlanWithBrain({
         const cutSum = rawCuts.reduce((acc, c) => acc + (c.endSec - c.startSec), 0);
         const safeCutSegments = cutSum <= (probe.durationSec || 10) * 0.4 ? rawCuts : [];
 
-        const validRatio = ['9:16', '16:9', '1:1'].includes(parsed.recommendedRatio)
-          ? parsed.recommendedRatio
-          : (probe.height >= probe.width ? '9:16' : '16:9');
+        const isWideUiDemo = Number(probe.width) >= Number(probe.height) * 1.35 &&
+          (parsed.category === 'finance' || /nền tảng|giao diện|bảng|biểu đồ|dashboard|trading|chart|web|app|màn hình/i.test(`${parsed.detectedSubject || ''} ${parsed.coreEntity || ''}`));
+        const validRatio = isWideUiDemo
+          ? '16:9'
+          : (['9:16', '16:9', '1:1'].includes(parsed.recommendedRatio)
+              ? parsed.recommendedRatio
+              : (probe.height >= probe.width ? '9:16' : '16:9'));
 
         const hasSpeech = Boolean(parsed.hasSpeech);
         // Rule: Better NO background music than mismatched synthetic music over live human speech!
@@ -1408,18 +1557,104 @@ async function measureAndPlanWithBrain({
           } catch (_) {}
         }
 
+        const durSec = Math.max(3.5, Number(probe.durationSec) || 10);
+        const cleanChapters = Array.isArray(parsed.narrativeChapters)
+          ? parsed.narrativeChapters
+              .map((ch) => {
+                const st = Math.max(0, Math.min(durSec - 0.5, Number(ch.startSec) || 0));
+                const en = Math.min(durSec, Math.max(st + 0.5, Number(ch.endSec) || st + 2.5));
+                const tr = resolveFocusAtTime(normalizedTrack, (st + en) * 0.5);
+                return {
+                  startSec: +st.toFixed(2),
+                  endSec: +en.toFixed(2),
+                  stage: String(ch.stage || 'feature').trim(),
+                  summary: String(ch.summary || '').trim(),
+                  recommendedAction: String(ch.recommendedAction || 'hold_wide').trim(),
+                  overlayLabel: String(ch.overlayLabel || '').trim(),
+                  focusCx: Number.isFinite(Number(ch.focusCx)) ? +Math.max(0.15, Math.min(0.85, Number(ch.focusCx))).toFixed(3) : tr.cx,
+                  focusCy: Number.isFinite(Number(ch.focusCy)) ? +Math.max(0.15, Math.min(0.85, Number(ch.focusCy))).toFixed(3) : tr.cy,
+                  subPosition: ['top', 'middle', 'bottom'].includes(String(ch.subPosition || '').toLowerCase()) ? String(ch.subPosition).toLowerCase() : '',
+                  reason: String(ch.reason || '').trim()
+                };
+              })
+              .filter((c) => c.endSec > c.startSec)
+              .sort((a, b) => a.startSec - b.startSec)
+          : [];
+
+        const rawBeatsMerged = Array.isArray(parsed.brollBeats) ? parsed.brollBeats.map((b) => ({ ...b })) : [];
+        const rawPunchesMerged = Array.isArray(parsed.punchInBeats) ? parsed.punchInBeats.map((p) => ({ ...p })) : [];
+
+        for (const ch of cleanChapters) {
+          if (ch.recommendedAction === 'tracked_closeup' && ch.startSec >= 1.2 && ch.endSec - ch.startSec >= 1.3) {
+            const overlaps = rawBeatsMerged.some((b) => ch.startSec < Number(b.startSec) + (Number(b.durationSec) || 2) + 0.8 && ch.endSec > Number(b.startSec) - 0.8);
+            if (!overlaps) {
+              rawBeatsMerged.push({
+                startSec: ch.startSec,
+                durationSec: Math.min(3.2, +(ch.endSec - ch.startSec).toFixed(2)),
+                topic: ch.overlayLabel || ch.summary || `Cận cảnh ${finalSubject}`,
+                imagePrompt: `${finalEntity || finalSubject} authentic close-up`,
+                searchQuery: finalEntity || finalSubject,
+                syncReason: ch.reason || 'Cận cảnh crop bám theo thao tác tay/sản phẩm',
+                layout: chosenMode === 'pip_expert' ? 'pip_corner' : 'fullscreen',
+                transitionIn: 'fade',
+                transitionOut: 'fade',
+                focusCx: ch.focusCx,
+                focusCy: ch.focusCy,
+                cropScale: 0.58,
+                isSourceCrop: true,
+                variantLabel: ch.overlayLabel || ''
+              });
+            }
+          } else if ((ch.recommendedAction === 'zoom_in' || ch.recommendedAction === 'zoom_out') && ch.startSec >= 1.0 && ch.endSec - ch.startSec >= 1.5) {
+            const overlaps = rawPunchesMerged.some((p) => ch.startSec < Number(p.endSec) + 1.0 && ch.endSec > Number(p.startSec) - 1.0);
+            if (!overlaps) {
+              rawPunchesMerged.push({
+                startSec: ch.startSec,
+                endSec: Math.min(ch.endSec, +(ch.startSec + 2.8).toFixed(2)),
+                scale: 1.11,
+                zoomType: ch.recommendedAction === 'zoom_out' ? 'zoom_out' : 'smooth_push',
+                focusCx: ch.focusCx,
+                focusCy: ch.focusCy,
+                reason: ch.reason || 'Điểm nhấn máy quay theo mạch truyện'
+              });
+            }
+          }
+        }
+
+        const variantLabels = [];
+        cleanChapters.forEach((ch, idx) => {
+          if (ch.overlayLabel) {
+            variantLabels.push({
+              startSec: ch.startSec,
+              endSec: ch.endSec,
+              label: ch.overlayLabel.slice(0, 34),
+              side: idx % 2 === 0 ? 'top_left' : 'top_right'
+            });
+          }
+        });
+
         const needsBroll = isImage ? true : (parsed.needsBroll !== false);
         const sb = normalizeStoryboardBeats(
-          parsed.brollBeats,
+          rawBeatsMerged,
           parsed.keywordCallouts,
           probe,
           chosenMode,
           finalEntity || finalSubject,
           false,
           needsBroll,
-          Array.isArray(parsed.punchInBeats) ? parsed.punchInBeats : [],
+          rawPunchesMerged,
           normalizedTrack
         );
+        sb.brollBeats.forEach((b, idx) => {
+          if (b.variantLabel && !variantLabels.some((v) => Math.abs(v.startSec - b.startSec) < 0.8)) {
+            variantLabels.push({
+              startSec: b.startSec,
+              endSec: +(b.startSec + b.durationSec).toFixed(2),
+              label: b.variantLabel.slice(0, 34),
+              side: idx % 2 === 0 ? 'top_left' : 'top_right'
+            });
+          }
+        });
 
         // Enforce clean, tasteful effects/transitions (never glitch/vhs/camera_shake on normal spoken/food/sales videos)
         const rawVfx = String(parsed.videoEffect || 'none');
@@ -1472,9 +1707,9 @@ async function measureAndPlanWithBrain({
           videoEffect: safeVfx,
           motionStyle: isImage ? (photoCameraMove === 'dolly' ? 'pulse_zoom' : 'smooth_ken_burns') : 'none',
           backdropTheme: parsed.backdropTheme || 'dark_clean',
-          frameStyle: parsed.frameStyle || 'blur_fit',
+          frameStyle: isWideUiDemo ? 'blur_fit' : (parsed.frameStyle || 'blur_fit'),
           speed: resolvedSpeed,
-          subTheme: parsed.subTheme || 'tiktok_gold',
+          subTheme: parsed.subTheme && parsed.subTheme !== 'boxed_dark' ? parsed.subTheme : 'viral_highlight',
           titleAnim: parsed.titleAnim || 'pop_bounce',
           stickerBadge: 'none',
           logoEndCard: Boolean(parsed.logoEndCard && chosenMode === 'montage_fast'),
@@ -1487,6 +1722,8 @@ async function measureAndPlanWithBrain({
           voiceoverScript: resolvedVoScript,
           reasoningSteps: Array.isArray(parsed.reasoningSteps) ? parsed.reasoningSteps : [],
           subjectFocusTrack: normalizedTrack,
+          narrativeChapters: cleanChapters,
+          variantLabels,
           productRefFramePath,
           samplingStats: {
             sceneCount: sceneInfo.shotCount || 1,

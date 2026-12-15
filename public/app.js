@@ -4158,16 +4158,21 @@
       const ss = plan.samplingStats || {};
       const mt = plan.modelTiering || {};
       const tracks = Array.isArray(plan.subjectFocusTrack) ? plan.subjectFocusTrack : [];
-      if (ss.candidateFramesCount || tracks.length) {
+      const chapters = Array.isArray(plan.narrativeChapters) ? plan.narrativeChapters : [];
+      if (ss.candidateFramesCount || tracks.length || chapters.length) {
         const trackTxt = tracks
           .slice(0, 4)
           .map((t) => `${t.label || t.targetType} (${t.startSec}s-${t.endSec}s @ ${Math.round((t.cx || 0.5) * 100)}%,${Math.round((t.cy || 0.45) * 100)}%)`)
           .join(' • ');
+        const chapTxt = chapters
+          .map((c) => `[${escapeHtml(String(c.stage || 'BODY').toUpperCase())} ${Number(c.startSec || 0).toFixed(1)}-${Number(c.endSec || 0).toFixed(1)}s: ${escapeHtml(c.summary || c.recommendedAction || '')}]`)
+          .join(' → ');
         $('brTrackingSummary').style.display = 'block';
         $('brTrackingSummary').innerHTML =
-          `🔬 <strong>Quét đa tầng &amp; Tracking:</strong> ${ss.sceneCount || 1} cảnh → lọc <strong>${ss.candidateFramesCount || 0}</strong> khung ứng viên → gửi <strong>${ss.sentFramesCount || 0}</strong> khung tinh gọn (${ss.refinementFramesCount || 0} cận bổ sung)` +
-          `<br/>🧠 <strong>Phân tầng Model:</strong> Sàng lọc <code>${escapeHtml(mt.stage1Classifier || 'flash-lite')}</code> → Đạo diễn <code>${escapeHtml(mt.stage2Planner || 'flash')}</code>` +
-          (trackTxt ? `<br/>🎯 <strong>Object Tracking &amp; Reframe:</strong> ${escapeHtml(trackTxt)}` : '');
+          (ss.candidateFramesCount ? `🔬 <strong>Quét đa tầng &amp; Tracking:</strong> ${ss.sceneCount || 1} cảnh → lọc <strong>${ss.candidateFramesCount || 0}</strong> khung ứng viên → gửi <strong>${ss.sentFramesCount || 0}</strong> khung tinh gọn (${ss.refinementFramesCount || 0} cận bổ sung)<br/>` : '') +
+          `🧠 <strong>Phân tầng Model:</strong> Sàng lọc <code>${escapeHtml(mt.stage1Classifier || 'flash-lite')}</code> → Đạo diễn <code>${escapeHtml(mt.stage2Planner || 'flash')}</code>` +
+          (trackTxt ? `<br/>🎯 <strong>Object Tracking &amp; Reframe:</strong> ${escapeHtml(trackTxt)}` : '') +
+          (chapTxt ? `<br/>📖 <strong>Mạch Kể Chuyện AI (${chapters.length} chương):</strong> ${chapTxt}` : '');
       } else {
         $('brTrackingSummary').style.display = 'none';
       }
@@ -4225,14 +4230,16 @@
     if ($('brStoryboardWrap') && $('brStoryboardList')) {
       const items = [];
       brollBeats.forEach((b, idx) => {
-        const modeLbl = b.layout === 'pip_corner' ? '🪟 PiP Góc Màn Hình' : '🎞️ B-Roll Minh Họa';
+        const modeLbl = b.isSourceCrop
+          ? '🔍 Cận Cảnh Crop Bám Chủ Thể (từ video gốc)'
+          : (b.layout === 'pip_corner' ? '🪟 PiP Góc Màn Hình' : '🎞️ B-Roll Minh Họa');
         const bStart = Number(b.startSec) || 0;
         const bEnd = b.endSec ? Number(b.endSec) : bStart + (Number(b.durationSec) || 2.2);
         const reasonTag = b.syncReason ? ` (${b.syncReason})` : '';
         items.push({
           t: bStart,
           cls: '',
-          text: `${modeLbl}: ${b.topic || b.prompt || b.imagePrompt || 'Cảnh minh họa AI'}${reasonTag}`,
+          text: `${modeLbl}: ${b.topic || b.variantLabel || b.prompt || b.imagePrompt || 'Cảnh minh họa AI'}${reasonTag}`,
           time: `${bStart.toFixed(1)}s–${bEnd.toFixed(1)}s`,
           kind: 'broll',
           idx,
@@ -4254,10 +4261,11 @@
       if (punchBeats.length > 0) {
         punchBeats.forEach((p, idx) => {
           const zoom = p.zoomPct || (p.scale ? Math.round(Number(p.scale) * 100) : 111);
+          const zoomLabel = p.zoomType === 'zoom_out' ? `Thu khung rộng dần (${zoom}%→100%)` : `Phóng mượt ${zoom}%`;
           items.push({
             t: Number(p.startSec) || 0,
             cls: 'is-punch',
-            text: `🔍 Phóng mượt ${zoom}% (${p.reason || 'Nhấn nhẹ câu chốt'})`,
+            text: `🔍 ${zoomLabel} (${p.reason || 'Nhấn nhẹ câu chốt'})`,
             time: `${Number(p.startSec || 0).toFixed(1)}s–${Number(p.endSec || 0).toFixed(1)}s`,
             kind: 'punch',
             idx
@@ -4606,11 +4614,12 @@
       const videoTitle = $('brainVideoTitleInput')?.value.trim() || '';
       const videoGoal = $('brainGoalSelect')?.value || 'auto';
       const brollPolicy = $('brainBrollPolicySelect')?.value || 'authentic_only';
+      const subtitleTheme = $('brainSubThemeSelect')?.value || 'auto';
       const photoPrompt = $('brainPhotoPromptInput')?.value.trim() || '';
       const photoDurationSec = Number($('brainPhotoDurationSelect')?.value) || 10;
       const photoCameraMove = $('brainPhotoCameraSelect')?.value || 'auto';
       const photoKey = `${state.brain.mediaMode || 'video'}|${photoPrompt}|${photoDurationSec}|${photoCameraMove}`;
-      const briefKey = `${videoGoal}|${brollPolicy}|${directorMode}`;
+      const briefKey = `${videoGoal}|${brollPolicy}|${directorMode}|${subtitleTheme}`;
       const brollNames = getSelectedBrainBrollNames();
       const res = await api('/api/brain/measure', {
         method: 'POST',
@@ -4621,6 +4630,7 @@
           videoTitle,
           videoGoal,
           brollPolicy,
+          subtitleTheme,
           mediaMode: state.brain.mediaMode || 'video',
           photoPrompt,
           photoDurationSec,
@@ -4699,10 +4709,11 @@
       const videoTitle = $('brainVideoTitleInput')?.value.trim() || '';
       const videoGoal = $('brainGoalSelect')?.value || 'auto';
       const brollPolicy = $('brainBrollPolicySelect')?.value || 'authentic_only';
+      const subtitleTheme = $('brainSubThemeSelect')?.value || 'auto';
       const photoPrompt = $('brainPhotoPromptInput')?.value.trim() || '';
       const photoCameraMove = $('brainPhotoCameraSelect')?.value || 'auto';
       const photoKey = `${state.brain.mediaMode || 'video'}|${photoPrompt}|${photoDurationSec}|${photoCameraMove}`;
-      const briefKey = `${videoGoal}|${brollPolicy}|${directorMode}`;
+      const briefKey = `${videoGoal}|${brollPolicy}|${directorMode}|${subtitleTheme}`;
       const brollNames = getSelectedBrainBrollNames();
       const selTpl = state.brain.selectedTemplate;
       const canReusePlan = Boolean(
@@ -4719,6 +4730,7 @@
           videoTitle,
           videoGoal,
           brollPolicy,
+          subtitleTheme,
           mediaMode: state.brain.mediaMode || 'video',
           photoPrompt,
           photoDurationSec,
@@ -4831,12 +4843,13 @@
               const srcs = Array.isArray(job.result.brollSources) ? job.result.brollSources : [];
               const srcLabelMap = {
                 user_asset: 'Tư liệu bạn nạp',
-                source_bcam: 'B-Cam trích từ video gốc',
+                source_bcam: 'Cắt cảnh từ video gốc',
+                tracked_crop: 'Cận cảnh crop bám chủ thể (video gốc)',
                 wikimedia_stock: 'Ảnh thư viện thật',
                 ai_generated: 'AI minh họa (đã Vision Gate)'
               };
               $('brainQcSources').textContent = srcs.length
-                ? `Nguồn minh họa thực tế: ${srcs.map((s) => `${s.topic} [${srcLabelMap[s.sourceType] || s.sourceType}]`).join(' • ')}`
+                ? `Nguồn minh họa thực tế: ${srcs.map((s) => `${s.topic} [${srcLabelMap[s.isTrackedCrop ? 'tracked_crop' : s.sourceType] || s.sourceType}]`).join(' • ')}`
                 : 'Nguồn hình ảnh: 100% cảnh quay gốc của bạn.';
             }
           }

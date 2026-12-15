@@ -707,6 +707,10 @@ const server = http.createServer(async (req, res) => {
           photoDurationSec,
           photoCameraMove
         });
+        const reqSubTheme = String(body.subtitleTheme || 'auto').trim();
+        if (reqSubTheme && reqSubTheme !== 'auto' && resBrain.plan) {
+          resBrain.plan.subTheme = reqSubTheme;
+        }
         return sendJson(res, 200, { ok: true, inputName, ...resBrain });
       } finally {
         try { fs.rmSync(tempDir, { recursive: true, force: true }); } catch (_) {}
@@ -1115,6 +1119,9 @@ const server = http.createServer(async (req, res) => {
         const resolvedEntity = plan.coreEntity || resolvedTitle;
         const resolvedHook = String(body.hookText || reqVideoTitle || (tplOv && tplOv.hookText) || plan.hookTitle || '').trim();
 
+        const reqSubTheme = String(body.subtitleTheme || 'auto').trim();
+        if (reqSubTheme && reqSubTheme !== 'auto') plan.subTheme = reqSubTheme;
+
         const resData = await runAutoEditJob({
           inputPath,
           outputPath,
@@ -1141,7 +1148,7 @@ const server = http.createServer(async (req, res) => {
           effectPreset: plan.effectPreset || 'warm',
           autoSubtitles: voiceSegments.length > 0 || Boolean(plan.hasSpeech),
           subSegmentsOverride: voiceSegments.length > 0 ? voiceSegments : null,
-          subTheme: plan.subTheme || 'tiktok_gold',
+          subTheme: plan.subTheme || 'viral_highlight',
           subtitlePosition: 'bottom',
           titleAnim: plan.titleAnim || 'pop_bounce',
           stickerBadge: plan.stickerBadge || 'none',
@@ -1154,6 +1161,7 @@ const server = http.createServer(async (req, res) => {
           voiceVolume: 1.15,
           voiceoverPath,
           storyboard: plan.storyboard || null,
+          variantLabels: Array.isArray(plan.variantLabels) ? plan.variantLabels : [],
           enableDirector: body.enableDirector !== false,
           enableBroll: body.enableBroll !== false && (plan.needsBroll !== false || body.enableBroll === true || isInputImage),
           enablePunchIn: body.enablePunchIn !== false,
