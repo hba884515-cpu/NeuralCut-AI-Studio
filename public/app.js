@@ -2748,6 +2748,23 @@
     if ($('btnNoticeGoResults')) {
       $('btnNoticeGoResults').addEventListener('click', () => navigateTo('results', true));
     }
+    for (const dlId of ['btnBrainDownload', 'btnEditorQuickDownload', 'btnDownloadFinal']) {
+      const el = $(dlId);
+      if (el) {
+        el.addEventListener('click', (e) => {
+          const rawHref = el.getAttribute('href') || '';
+          if (!rawHref || rawHref === '#') {
+            if (dlId === 'btnBrainDownload' && state.brain.lastResult?.outputUrl) {
+              el.href = `${state.brain.lastResult.outputUrl}?download=1`;
+              el.setAttribute('download', state.brain.lastResult.outputName || 'video.mp4');
+              return;
+            }
+            e.preventDefault();
+            showToast('⏳ Video đang xử lý hoặc chưa sẵn sàng để tải MP4.');
+          }
+        });
+      }
+    }
     initBrainBoardDragAndDrop();
     initNeuralTorusRenderer();
   }
@@ -4785,9 +4802,9 @@
           }
           if ($('brainPreviewEmpty')) $('brainPreviewEmpty').style.display = 'none';
           if ($('brainPreviewActions')) $('brainPreviewActions').style.display = 'flex';
-          if ($('brainDownload')) {
-            $('brainDownload').href = `${job.result.outputUrl}?download=1`;
-            $('brainDownload').setAttribute('download', job.result.outputName);
+          if ($('btnBrainDownload')) {
+            $('btnBrainDownload').href = `${job.result.outputUrl}?download=1`;
+            $('btnBrainDownload').setAttribute('download', job.result.outputName);
           }
           if ($('brainQcCard') && job.result.qcReport) {
             const qc = job.result.qcReport;
