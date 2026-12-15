@@ -2,7 +2,7 @@
 <html lang="vi" data-theme="dark">
 <head>
   <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
   <title>NeuralCut AI Studio — Nền Tảng Edit Video AI Thế Hệ Mới</title>
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
@@ -427,6 +427,45 @@
               <div class="panel-order-tools">
                 <span class="badge badge-purple" id="brainRatioHint">Theo khuyến nghị</span>
                 <button type="button" class="mini-hud-btn" data-toggle-wide="controls" title="Mở rộng toàn hàng / 1 cột">↔</button>
+              </div>
+            </div>
+
+            <div class="control-group">
+              <div class="control-label">
+                <span>🧩 Danh mục xử lý của Bộ Não AI</span>
+                <span class="badge badge-cyan" id="brainMediaModeBadge" style="font-size:10px;">Tự nhận diện</span>
+              </div>
+              <div class="ratio-pills" id="brainMediaModeGroup" style="grid-template-columns: repeat(2, 1fr);">
+                <button type="button" class="chip-btn active" data-brain-media-mode="video">🎬 Edit Video</button>
+                <button type="button" class="chip-btn" data-brain-media-mode="photo">🖼️ Ảnh → Video AI</button>
+              </div>
+            </div>
+
+            <div class="brain-photo-studio-box" id="brainPhotoStudioBox" style="display:none;">
+              <div class="control-label" style="margin-bottom:6px;">
+                <span>✨ Form Yêu Cầu Dựng Video Từ Ảnh</span>
+                <span style="font-size:10.5px; color:var(--cyan-400);">Tự quay &amp; lên kịch bản</span>
+              </div>
+              <textarea class="input" id="brainPhotoPromptInput" rows="3" placeholder="VD: Biến bức ảnh miến dong sạch này thành video quảng cáo 10s, camera zoom cận vào sợi miến bóng mượt, lời bình giới thiệu quy trình phơi nắng tự nhiên, giòn dai không chất tẩy trắng..." style="min-height:76px; resize:vertical;"></textarea>
+              <div style="display:grid; grid-template-columns:1fr 1fr; gap:8px; margin-top:8px;">
+                <div>
+                  <div style="font-size:11px; color:var(--text-secondary); margin-bottom:4px;">⏱️ Thời lượng video</div>
+                  <select class="select" id="brainPhotoDurationSelect">
+                    <option value="6">6 giây (Ngắn gọn)</option>
+                    <option value="10" selected>10 giây (Chuẩn TikTok)</option>
+                    <option value="15">15 giây (Kể chuyện)</option>
+                    <option value="20">20 giây (Chi tiết)</option>
+                  </select>
+                </div>
+                <div>
+                  <div style="font-size:11px; color:var(--text-secondary); margin-bottom:4px;">🎥 Chuyển động AI</div>
+                  <select class="select" id="brainPhotoCameraSelect">
+                    <option value="auto">🧠 AI tự chọn</option>
+                    <option value="dolly">🔍 Dolly Zoom cận</option>
+                    <option value="pan">↔️ Pan lướt cảnh</option>
+                    <option value="multi_scene">🎞️ Đa cảnh + B-Roll</option>
+                  </select>
+                </div>
               </div>
             </div>
 

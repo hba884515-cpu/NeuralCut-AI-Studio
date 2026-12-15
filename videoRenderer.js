@@ -675,22 +675,25 @@ async function runAutoEditJob(options = {}, onProgress = () => {}) {
 
   const isStaticImage = /\.(png|jpe?g|webp)$/i.test(inputPath);
   if (isStaticImage) {
-    onProgress('Đang chuyển ảnh tĩnh thành clip chuyển động mượt...');
+    onProgress('🎬 Đang biến bức ảnh thành cảnh quay chuyển động mượt (AI Virtual Camera)...');
     const imgClipPath = path.resolve(workDir, 'img_source.mp4');
-    const dur = Math.min(20, Math.max(3, Number(imageDurationSec) || 6));
+    const dur = Math.min(25, Math.max(4, Number(imageDurationSec) || 10));
+    const camExpr = motionStyle === 'pulse_zoom'
+      ? `scale=trunc(min(1280\\,iw)*1.12/2)*2:-2,crop=w='trunc(iw/1.12/2)*2':h='trunc(ih/1.12/2)*2':x='(iw-ow)/2*(1-0.6*sin(PI*t/${dur.toFixed(2)}))':y='(ih-oh)/2*(1-0.6*sin(PI*t/${dur.toFixed(2)}))',setsar=1,format=yuv420p`
+      : `scale=trunc(min(1280\\,iw)*1.12/2)*2:-2,crop=w='trunc(iw/1.12/2)*2':h='trunc(ih/1.12/2)*2':x='(iw-ow)*min(1\\,t/${dur.toFixed(2)})':y='(ih-oh)*0.35*min(1\\,t/${dur.toFixed(2)})',setsar=1,format=yuv420p`;
     await runFfmpeg([
-      '-y', '-loop', '1', '-i', inputPath,
+      '-y', '-loop', '1', '-framerate', '24', '-i', inputPath,
       '-t', String(dur),
-      '-vf', 'scale=trunc(iw/2)*2:trunc(ih/2)*2,format=yuv420p',
-      '-c:v', 'libx264', '-preset', 'ultrafast', '-r', '30', imgClipPath
+      '-vf', camExpr,
+      '-c:v', 'libx264', '-preset', 'ultrafast', '-r', '24', imgClipPath
     ], workDir);
     inputPath = imgClipPath;
   }
 
-  onProgress('Đang đọc thông số video gốc...');
+  onProgress('Đang đọc thông số nguồn media...');
   const origProbe = await probeVideo(inputPath);
 
-  const hasDirectorPlan = Boolean(enableDirector && storyboard && !isStaticImage);
+  const hasDirectorPlan = Boolean(enableDirector && storyboard);
 
   // Stage 1: Cut silence & trim (skip Stage 1 xfade split if Director timeline handles multi-scene B-Roll cuts!)
   const prepPath = path.resolve(workDir, 'prep_clip.mp4');

@@ -683,10 +683,23 @@ const server = http.createServer(async (req, res) => {
       await ensureBuiltInBgms(BGM_DIR);
       const directorMode = String(body.directorMode || 'auto');
       const videoTitle = String(body.videoTitle || '').trim();
+      const photoPrompt = String(body.photoPrompt || '').trim();
+      const photoDurationSec = Math.max(6, Math.min(25, Number(body.photoDurationSec) || 10));
+      const photoCameraMove = String(body.photoCameraMove || 'auto').trim();
       const brollNames = Array.isArray(body.brollNames) ? body.brollNames.map((n) => path.basename(String(n || ''))).filter(Boolean) : [];
       const tempDir = path.join(WORK_DIR, `BRAIN_MEASURE_${Date.now()}`);
       try {
-        const resBrain = await measureAndPlanWithBrain({ inputPath, workDir: tempDir, bgmDir: BGM_DIR, directorMode, brollNames, videoTitle });
+        const resBrain = await measureAndPlanWithBrain({
+          inputPath,
+          workDir: tempDir,
+          bgmDir: BGM_DIR,
+          directorMode,
+          brollNames,
+          videoTitle,
+          photoPrompt,
+          photoDurationSec,
+          photoCameraMove
+        });
         return sendJson(res, 200, { ok: true, inputName, ...resBrain });
       } finally {
         try { fs.rmSync(tempDir, { recursive: true, force: true }); } catch (_) {}
@@ -798,23 +811,40 @@ const server = http.createServer(async (req, res) => {
       };
 
       const reqVideoTitle = String(body.videoTitle || '').trim();
+      const reqMediaMode = String(body.mediaMode || 'auto');
+      const reqPhotoPrompt = String(body.photoPrompt || '').trim();
+      const reqPhotoDurationSec = Math.max(6, Math.min(25, Number(body.photoDurationSec) || 10));
+      const reqPhotoCameraMove = String(body.photoCameraMove || 'auto').trim();
+      const isInputImage = /\.(png|jpe?g|webp)$/i.test(inputPath) || reqMediaMode === 'photo';
       (async () => {
         await ensureBuiltInBgms(BGM_DIR);
         await ensureBuiltInSfx(SFX_DIR);
         let brainData;
         if (body.planOverride && body.planOverride.category && body.planOverride.storyboard) {
           const probe = await probeVideo(inputPath);
+          if (/\.(png|jpe?g|webp)$/i.test(inputPath)) {
+            probe.durationSec = reqPhotoDurationSec;
+            probe.hasAudio = false;
+          }
           brainData = { probe, plan: body.planOverride, source: 'confirmed_plan' };
           pushLog('📋 Đã nhận kịch bản Storyboard đã duyệt — tiến hành thực thi ngay...', 'planning');
         } else {
-          pushLog('👁️ Đang quét khung hình, đo âm thanh & lập kịch bản bám sát tiêu đề...', 'vision');
+          pushLog(
+            isInputImage
+              ? `🖼️ Bộ Não AI đang phân tích ảnh & dựng kịch bản Video AI (${reqPhotoDurationSec}s)...`
+              : '👁️ Đang quét khung hình, đo âm thanh & lập kịch bản bám sát tiêu đề...',
+            'vision'
+          );
           brainData = await measureAndPlanWithBrain({
             inputPath,
             workDir: path.join(jobWorkDir, 'measure'),
             bgmDir: BGM_DIR,
             directorMode,
             brollNames,
-            videoTitle: reqVideoTitle
+            videoTitle: reqVideoTitle,
+            photoPrompt: reqPhotoPrompt,
+            photoDurationSec: reqPhotoDurationSec,
+            photoCameraMove: reqPhotoCameraMove
           });
           jobState.brainPlan = brainData.plan;
           pushLog(
@@ -879,10 +909,10 @@ const server = http.createServer(async (req, res) => {
         pushLog(`📐 Khóa tỷ lệ khung hình: ${finalRatio} (${ratioMode === 'auto' ? 'Theo Bộ Não khuyến nghị' : 'Theo lựa chọn của bạn'})`, 'cutting');
 
         const voiceoverMode = body.voiceoverMode || 'auto'; // 'auto' | 'yes' | 'no'
-        const customScript = String(body.voiceoverScript || plan.voiceoverScript || '').trim();
+        const customScript = String(body.voiceoverScript || plan.voiceoverScript || reqPhotoPrompt || '').trim();
         const shouldAddVoiceover =
           customScript.length > 0 &&
-          (voiceoverMode === 'yes' || (voiceoverMode === 'auto' && plan.needsVoiceover && !plan.hasSpeech));
+          (voiceoverMode === 'yes' || (voiceoverMode === 'auto' && (plan.needsVoiceover || isInputImage) && !plan.hasSpeech));
 
         let voiceoverPath = '';
         let voiceSegments = Array.isArray(plan.segments) ? plan.segments : [];
@@ -928,18 +958,21 @@ const server = http.createServer(async (req, res) => {
           ratio: finalRatio,
           frameStyle: plan.frameStyle || 'blur_fit',
           fastPreset: body.fastPreset !== false,
-          autoCutSilence: true,
+          imageDurationSec: isInputImage ? reqPhotoDurationSec : (Number(plan.targetDurationSec) || 10),
+          autoCutSilence: !isInputImage,
           cutSegments: Array.isArray(plan.cutSegments) ? plan.cutSegments : [],
           autoSceneBeat: !plan.hasSpeech,
           transitionStyle: plan.transitionStyle || 'fade',
           secondaryTransition: plan.secondaryTransition || 'none',
           videoEffect: plan.videoEffect || 'none',
-          motionStyle: plan.motionStyle || 'none',
+          motionStyle: isInputImage
+            ? (reqPhotoCameraMove === 'dolly' ? 'pulse_zoom' : (plan.motionStyle || 'smooth_ken_burns'))
+            : (plan.motionStyle || 'none'),
           backdropTheme: plan.backdropTheme || 'dark_clean',
           vignette: plan.videoEffect === 'vignette',
           noiseDb: -37,
           minSilenceSec: 0.72,
-          speed: plan.hasSpeech ? 1.0 : (Number(plan.speed) || 1.03),
+          speed: (plan.hasSpeech || isInputImage) ? 1.0 : (Number(plan.speed) || 1.03),
           colorBoost: true,
           effectPreset: plan.effectPreset || 'warm',
           autoSubtitles: voiceSegments.length > 0 || Boolean(plan.hasSpeech),
@@ -958,7 +991,7 @@ const server = http.createServer(async (req, res) => {
           voiceoverPath,
           storyboard: plan.storyboard || null,
           enableDirector: body.enableDirector !== false,
-          enableBroll: body.enableBroll !== false && (plan.needsBroll !== false || body.enableBroll === true),
+          enableBroll: body.enableBroll !== false && (plan.needsBroll !== false || body.enableBroll === true || isInputImage),
           enablePunchIn: body.enablePunchIn !== false,
           enableSfx: body.enableSfx !== false,
           enableLogoEndCard: body.enableLogoEndCard !== undefined ? Boolean(body.enableLogoEndCard) : Boolean(plan.logoEndCard),

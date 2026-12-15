@@ -70,14 +70,22 @@ body {
   background-color: var(--bg-base);
   color: var(--text-primary);
   overflow-x: hidden;
+  touch-action: manipulation;
+  -webkit-text-size-adjust: 100%;
+  -webkit-tap-highlight-color: transparent;
   transition: background-color 0.28s ease, color 0.28s ease;
 }
 
 button,
 input,
 select,
-textarea {
+textarea,
+.btn,
+.chip-btn,
+.mini-hud-btn,
+.nav-pill {
   font-family: inherit;
+  touch-action: manipulation;
 }
 
 /* Futuristic AI Neural Background Layers */
@@ -201,7 +209,7 @@ body:not(.auth-locked) .auth-gate {
   align-items: center;
   justify-content: space-between;
   gap: 14px;
-  padding: 12px 24px;
+  padding: max(12px, env(safe-area-inset-top)) 24px 12px;
   background: var(--bg-glass-strong);
   backdrop-filter: blur(22px);
   -webkit-backdrop-filter: blur(22px);
@@ -2292,14 +2300,36 @@ body:not(.auth-locked) .auth-gate {
 /* ==================== 9. AI BRAIN AUTOPILOT VIEW (FREEFORM 3D HUD) ==================== */
 .brain-infinite-viewport {
   width: 100%;
-  overflow: auto;
+  max-width: 100%;
+  overflow: visible;
   border-radius: 14px;
   scrollbar-width: thin;
+  -webkit-overflow-scrolling: touch;
+}
+
+.brain-infinite-viewport.mode-free {
+  height: min(76vh, 860px);
+  min-height: 460px;
+  overflow: auto;
+  touch-action: pan-x pan-y;
+  overscroll-behavior: contain;
+  cursor: grab;
+  border: 1px dashed rgba(56, 189, 248, 0.24);
+  background-color: rgba(2, 6, 18, 0.42);
+}
+
+.brain-infinite-viewport.mode-free.is-panning {
+  cursor: grabbing;
 }
 
 .brain-zoom-stage {
   position: relative;
   overflow: hidden;
+  max-width: 100%;
+}
+
+.brain-infinite-viewport.mode-free .brain-zoom-stage {
+  max-width: none;
 }
 
 .brain-ai-advice {
@@ -2310,6 +2340,7 @@ body:not(.auth-locked) .auth-gate {
   background: rgba(14, 165, 233, 0.10);
   border: 1px solid rgba(56, 189, 248, 0.28);
   color: #bae6fd;
+  overflow-wrap: anywhere;
 }
 
 .brain-ai-advice.warn {
@@ -2318,12 +2349,22 @@ body:not(.auth-locked) .auth-gate {
   color: #fde68a;
 }
 
+.brain-photo-studio-box {
+  padding: 12px;
+  border-radius: 12px;
+  background: linear-gradient(145deg, rgba(14, 165, 233, 0.12), rgba(139, 92, 246, 0.10));
+  border: 1px solid rgba(0, 229, 255, 0.34);
+  box-shadow: inset 0 0 18px rgba(0, 229, 255, 0.08);
+}
+
 .brain-board {
   position: relative;
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 18px;
   align-items: start;
+  width: 100%;
+  max-width: 100%;
   transform-origin: 0 0;
   transition: transform 0.12s ease-out;
 }
@@ -2333,14 +2374,14 @@ body:not(.auth-locked) .auth-gate {
 }
 
 .brain-board.layout-col {
-  grid-template-columns: 1fr;
+  grid-template-columns: minmax(0, 1fr);
 }
 
 .brain-board.layout-free {
   display: block;
-  min-height: 1200px;
+  max-width: none;
+  min-height: 2200px;
   border-radius: 14px;
-  border: 1px dashed rgba(56, 189, 248, 0.24);
   background-color: rgba(2, 6, 18, 0.42);
   background-image:
     radial-gradient(rgba(56, 189, 248, 0.14) 1px, transparent 1px),
@@ -2352,8 +2393,8 @@ body:not(.auth-locked) .auth-gate {
 .brain-board.layout-free .brain-module {
   position: absolute;
   margin: 0;
-  min-width: 300px;
-  min-height: 220px;
+  min-width: 280px;
+  min-height: 200px;
   overflow: auto;
   scrollbar-width: thin;
   transition: border-color 0.18s ease, box-shadow 0.18s ease;
@@ -2361,6 +2402,8 @@ body:not(.auth-locked) .auth-gate {
 
 .brain-module {
   position: relative;
+  min-width: 0;
+  max-width: 100%;
   padding: 16px 18px;
   border-radius: 10px;
   background: rgba(4, 10, 26, 0.88);
@@ -2370,6 +2413,14 @@ body:not(.auth-locked) .auth-gate {
   flex-direction: column;
   gap: 14px;
   transition: transform 0.2s ease, border-color 0.2s ease, box-shadow 0.2s ease, opacity 0.2s ease;
+}
+
+.brain-module .dropzone,
+.brain-module .dropzone h3,
+.brain-module .dropzone p {
+  max-width: 100%;
+  overflow-wrap: anywhere;
+  word-break: break-word;
 }
 
 [data-theme="light"] .brain-module {
@@ -2413,13 +2464,14 @@ body:not(.auth-locked) .auth-gate {
   margin-top: auto;
   bottom: 2px;
   right: 2px;
-  width: 18px;
-  height: 18px;
+  width: 24px;
+  height: 24px;
   cursor: nwse-resize;
+  touch-action: none;
   border-right: 2.5px solid rgba(0, 229, 255, 0.75);
   border-bottom: 2.5px solid rgba(0, 229, 255, 0.75);
-  border-radius: 0 0 3px 0;
-  opacity: 0.72;
+  border-radius: 0 0 4px 0;
+  opacity: 0.78;
   flex-shrink: 0;
   z-index: 5;
 }
@@ -2431,24 +2483,6 @@ body:not(.auth-locked) .auth-gate {
 .panel-resize-grip:hover {
   opacity: 1;
   border-color: #fde047;
-}
-
-@media (max-width: 980px) {
-  .brain-board.layout-free {
-    display: grid;
-    grid-template-columns: 1fr;
-    min-height: 0;
-  }
-  .brain-board.layout-free .brain-module {
-    position: relative !important;
-    left: auto !important;
-    top: auto !important;
-    width: auto !important;
-    height: auto !important;
-  }
-  .brain-board.layout-free .panel-resize-grip {
-    display: none;
-  }
 }
 
 .panel-drag-handle {
@@ -3141,8 +3175,8 @@ body:not(.auth-locked) .auth-gate {
   .analysis-grid,
   .export-grid,
   .guide-grid,
-  .brain-board {
-    grid-template-columns: 1fr;
+  .brain-board:not(.layout-free) {
+    grid-template-columns: minmax(0, 1fr);
   }
 
   .editor-workspace {
@@ -3168,10 +3202,18 @@ body:not(.auth-locked) .auth-gate {
 }
 
 @media (max-width: 860px) {
+  input,
+  select,
+  textarea,
+  .input,
+  .select {
+    font-size: 16px !important;
+  }
+
   .top-nav {
     flex-wrap: wrap;
     gap: 10px;
-    padding: 10px 14px;
+    padding: max(10px, env(safe-area-inset-top)) 14px 10px;
   }
 
   .nav-pills {
@@ -3191,9 +3233,16 @@ body:not(.auth-locked) .auth-gate {
     flex-shrink: 0;
   }
 
-  .brain-infinite-viewport {
-    min-height: auto;
-    overflow-x: hidden;
+  .brain-infinite-viewport:not(.mode-free) {
+    height: auto;
+    min-height: 0;
+    overflow: visible;
+  }
+
+  .brain-infinite-viewport.mode-free {
+    height: 74vh;
+    min-height: 460px;
+    overflow: auto;
   }
 
   .brain-zoom-bar {
