@@ -3974,25 +3974,52 @@
           time: `${bStart.toFixed(1)}s–${bEnd.toFixed(1)}s`
         });
       });
-      punchBeats.forEach((p) => {
-        const zoom = p.zoomPct || (p.scale ? Math.round(Number(p.scale) * 100) : 118);
-        items.push({
-          t: Number(p.startSec) || 0,
-          cls: 'is-punch',
-          text: `🔍 Punch-In ${zoom}% (${p.reason || 'Nhấn mạnh lời nói'})`,
-          time: `${Number(p.startSec || 0).toFixed(1)}s–${Number(p.endSec || 0).toFixed(1)}s`
+      if (Array.isArray(plan.cutSegments) && plan.cutSegments.length > 0) {
+        plan.cutSegments.forEach((cs) => {
+          items.push({
+            t: Number(cs.startSec) || 0,
+            cls: 'is-endcard',
+            text: `✂️ Cắt đoạn thừa: ${cs.reason || 'Setup đầu/cuối hoặc khoảng vấp'}`,
+            time: `${Number(cs.startSec || 0).toFixed(1)}s–${Number(cs.endSec || 0).toFixed(1)}s`
+          });
         });
-      });
+      }
+      if (punchBeats.length > 0) {
+        punchBeats.forEach((p) => {
+          const zoom = p.zoomPct || (p.scale ? Math.round(Number(p.scale) * 100) : 111);
+          items.push({
+            t: Number(p.startSec) || 0,
+            cls: 'is-punch',
+            text: `🔍 Phóng mượt ${zoom}% (${p.reason || 'Nhấn nhẹ câu chốt'})`,
+            time: `${Number(p.startSec || 0).toFixed(1)}s–${Number(p.endSec || 0).toFixed(1)}s`
+          });
+        });
+      } else {
+        items.push({
+          t: 0.2,
+          cls: 'is-punch',
+          text: '🎯 Giữ nguyên cỡ khung (AI quyết định DỪNG phóng to để tránh rung/cắt cận mặt)',
+          time: 'Toàn bài'
+        });
+      }
       callouts.forEach((c) => {
         const top = c.topLine || c.topText || '';
         const gold = c.goldHighlight || c.highlightText || '';
         items.push({
           t: Number(c.startSec) || 0,
           cls: 'is-callout',
-          text: `💥 Chữ 2 màu Trắng/Vàng: "${top}${top && gold ? ' / ' : ''}${gold}"`,
+          text: `💥 Chữ nhấn hiện đại: "${top}${top && gold ? ' / ' : ''}${gold}"`,
           time: `${Number(c.startSec || 0).toFixed(1)}s–${Number(c.endSec || 0).toFixed(1)}s`
         });
       });
+      if (Array.isArray(plan.segments) && plan.segments.length > 0) {
+        items.push({
+          t: Number(plan.segments[0].startSec) || 0.1,
+          cls: 'is-callout',
+          text: `💬 Phụ đề khớp từng nhịp giọng nói (${plan.segments.length} phân đoạn 3-6 từ)`,
+          time: 'Theo thoại'
+        });
+      }
       sfxCues.forEach((s) => {
         const sfxName = String(s.type || s.sfx || 'whoosh').toUpperCase();
         items.push({

@@ -534,7 +534,9 @@ function buildDirectorChunks(totalDur, brollBeats = [], punchInBeats = [], xfade
   const validPunches = (Array.isArray(punchInBeats) ? punchInBeats : [])
     .map((p) => ({
       startSec: Math.max(0.9, Number(p.startSec) || 0),
-      endSec: Math.min(dur - 0.85, Number(p.endSec) || 0)
+      endSec: Math.min(dur - 0.85, Number(p.endSec) || 0),
+      scale: Math.max(1.08, Math.min(1.14, Number(p.scale) || 1.11)),
+      reason: String(p.reason || '')
     }))
     .filter((p) => p.endSec - p.startSec >= 1.2 && !validBrolls.some((b) => p.startSec < b.endSec + 0.5 && p.endSec > b.startSec - 0.5));
 
@@ -556,7 +558,8 @@ function buildDirectorChunks(totalDur, brollBeats = [], punchInBeats = [], xfade
       start,
       end,
       kind: bHit ? (bHit.layout === 'pip_corner' ? 'broll_pip' : 'broll_full') : (pHit ? 'main_punch' : 'main_wide'),
-      broll: bHit || null
+      broll: bHit || null,
+      punch: pHit || null
     });
   }
 
@@ -747,33 +750,53 @@ async function runAutoEditJob(options = {}, onProgress = () => {}) {
   let generatedCaption = '';
   let aiWarning = '';
 
+  const normalizeSubTiming = (list) => {
+    const sorted = (Array.isArray(list) ? list : [])
+      .map((s) => ({
+        startSec: Math.max(0, Number(s.startSec) || 0),
+        endSec: Math.max(0.25, Number(s.endSec) || 0),
+        text: String(s.text || '').trim()
+      }))
+      .filter((s) => s.text && s.endSec > s.startSec + 0.12)
+      .sort((a, b) => a.startSec - b.startSec);
+    for (let i = 0; i < sorted.length - 1; i++) {
+      if (sorted[i].endSec > sorted[i + 1].startSec - 0.04) {
+        sorted[i].endSec = +Math.max(sorted[i].startSec + 0.25, sorted[i + 1].startSec - 0.04).toFixed(2);
+      }
+    }
+    return sorted;
+  };
+
   if (Array.isArray(subSegmentsOverride) && subSegmentsOverride.length > 0) {
-    segments = isRemapped
+    const mapped = isRemapped
       ? subSegmentsOverride
           .map((s) => ({ ...s, startSec: remapTs(s.startSec), endSec: remapTs(s.endSec) }))
           .filter((s) => s.endSec > s.startSec + 0.15)
       : subSegmentsOverride;
+    segments = normalizeSubTiming(mapped);
   } else if (manualSubtitlesText && manualSubtitlesText.trim()) {
     onProgress('Đang căn chỉnh mốc thời gian phụ đề từ kịch bản bạn nhập...');
-    segments = buildSegmentsFromText(manualSubtitlesText, clipProbe.durationSec);
-  } else if (autoSubtitles) {
-    if (!clipProbe.hasAudio) {
-      aiWarning = 'Video không có âm thanh nên bỏ qua bước AI nghe chép phụ đề.';
-    } else {
-      try {
-        onProgress('Đang tách âm thanh để Gemini AI nghe & tạo phụ đề tiếng Việt...');
-        const mp3Path = path.join(workDir, 'speech.mp3');
-        await extractAudioMp3(clipPath, mp3Path);
-        const aiRes = await transcribeAudioWithGemini(mp3Path, { durationSec: clipProbe.durationSec });
-        segments = aiRes.segments || [];
-        generatedHook = aiRes.hookTitle || '';
-        generatedCaption = aiRes.socialCaption || '';
-        onProgress(`AI đã tạo xong ${segments.length} câu phụ đề tiếng Việt.`);
-      } catch (err) {
-        aiWarning = `AI chưa tạo được phụ đề (${err.message}). Tiếp tục xuất video với các hiệu ứng còn lại.`;
-        onProgress(aiWarning);
+    segments = normalizeSubTiming(buildSegmentsFromText(manualSubtitlesText, clipProbe.durationSec));
+  }
+
+  if (autoSubtitles && clipProbe.hasAudio && (segments.length === 0 || (clipProbe.durationSec >= 9 && segments.length <= 1))) {
+    try {
+      onProgress('Đang tách âm thanh để Gemini AI nghe & đồng bộ phụ đề theo từng chữ nói...');
+      const mp3Path = path.join(workDir, 'speech.mp3');
+      await extractAudioMp3(clipPath, mp3Path);
+      const aiRes = await transcribeAudioWithGemini(mp3Path, { durationSec: clipProbe.durationSec });
+      if (Array.isArray(aiRes.segments) && aiRes.segments.length > 0) {
+        segments = normalizeSubTiming(aiRes.segments);
       }
+      if (!generatedHook) generatedHook = aiRes.hookTitle || '';
+      if (!generatedCaption) generatedCaption = aiRes.socialCaption || '';
+      onProgress(`AI đã đồng bộ ${segments.length} phân đoạn văn bản theo giọng nói.`);
+    } catch (err) {
+      aiWarning = `AI chưa tạo được phụ đề (${err.message}). Tiếp tục xuất video với các hiệu ứng còn lại.`;
+      onProgress(aiWarning);
     }
+  } else if (autoSubtitles && !clipProbe.hasAudio && segments.length === 0) {
+    aiWarning = 'Video không có âm thanh nên bỏ qua bước AI nghe chép phụ đề.';
   }
 
   // Stage 3: Build B-Roll Cutaway Clips & Logo End-Card (if Director Mode is active)
@@ -921,8 +944,8 @@ async function runAutoEditJob(options = {}, onProgress = () => {}) {
     }
 
     const totalClipDur = Number(clipProbe.durationSec) || 6;
-    const punchW = Math.max(2, Math.round((W * 0.84) / 2) * 2);
-    const punchH = Math.max(2, Math.round((H * 0.84) / 2) * 2);
+    const zoomUpW = Math.max(2, Math.round((W * 1.4) / 2) * 2);
+    const zoomUpH = Math.max(2, Math.round((H * 1.4) / 2) * 2);
     const pipW = Math.max(80, Math.round((W * 0.30) / 2) * 2);
     const pipH = Math.max(80, Math.round((H * 0.30) / 2) * 2);
     const pipY = Math.round(H * 0.14);
@@ -938,7 +961,11 @@ async function runAutoEditJob(options = {}, onProgress = () => {}) {
       if (ch.kind === 'main_wide') {
         vFilters.push(`[ms${i}]trim=start=${ch.start}:end=${tailEnd},setpts=PTS-STARTPTS,fps=${safeFps},setsar=1,format=yuv420p[seg${i}]`);
       } else if (ch.kind === 'main_punch') {
-        vFilters.push(`[ms${i}]trim=start=${ch.start}:end=${tailEnd},setpts=PTS-STARTPTS,crop=${punchW}:${punchH}:(iw-ow)/2:(ih-oh)/2,scale=${W}:${H}:flags=fast_bilinear,fps=${safeFps},setsar=1,format=yuv420p[seg${i}]`);
+        const delta = Math.max(0.08, Math.min(0.14, (Number(ch.punch && ch.punch.scale) || 1.11) - 1.0));
+        const framesTotal = Math.max(12, Math.round(segDur * safeFps));
+        vFilters.push(
+          `[ms${i}]fps=${safeFps},trim=start=${ch.start}:end=${tailEnd},setpts=PTS-STARTPTS,scale=${zoomUpW}:${zoomUpH}:flags=fast_bilinear,zoompan=z='1+${delta.toFixed(3)}*sin(PI*min(1,in/${framesTotal}))':x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':d=1:s=${W}x${H}:fps=${safeFps},setsar=1,format=yuv420p[seg${i}]`
+        );
       } else if (ch.kind === 'broll_full' && ch.brollClipPath) {
         const bIdx = nextIdx++;
         args.push('-i', ch.brollClipPath);
@@ -964,8 +991,9 @@ async function runAutoEditJob(options = {}, onProgress = () => {}) {
       for (let i = 1; i < directorChunks.length; i++) {
         const ch = directorChunks[i];
         const prevCh = directorChunks[i - 1];
-        const reqTrans = ch.broll ? ch.broll.transitionIn : (prevCh.broll ? prevCh.broll.transitionOut : transitionStyle);
-        const mapped = TRANSITION_MAP[reqTrans] || TRANSITION_MAP[transitionStyle] || TRANSITION_MAP.zoom;
+        const isMainToMain = !ch.broll && !prevCh.broll;
+        const reqTrans = isMainToMain ? 'dissolve' : (ch.broll ? ch.broll.transitionIn : (prevCh.broll ? prevCh.broll.transitionOut : transitionStyle));
+        const mapped = TRANSITION_MAP[reqTrans] || TRANSITION_MAP[transitionStyle] || TRANSITION_MAP.fade;
         const nextLabel = `seg${i}`;
         const isLastBeforeLogo = i === directorChunks.length - 1 && !logoEndCardPath;
         const outLabel = isLastBeforeLogo ? 'vcolor' : `vx${i}`;

@@ -217,7 +217,7 @@ async function synthesizeVietnameseVoiceover(text, outMp3Path, workDir) {
   };
 }
 
-function normalizeStoryboardBeats(rawBeats, rawCallouts, probe, directorMode, detectedSubject, isImage, needsBroll = true) {
+function normalizeStoryboardBeats(rawBeats, rawCallouts, probe, directorMode, detectedSubject, isImage, needsBroll = true, rawPunches = null) {
   const dur = Math.max(3.5, Number(probe?.durationSec) || 6);
   const mode = ['review_broll', 'pip_expert', 'montage_fast'].includes(directorMode)
     ? directorMode
@@ -350,20 +350,54 @@ function normalizeStoryboardBeats(rawBeats, rawCallouts, probe, directorMode, de
     }
   }
 
-  // Generate rhythmic Punch-In zoom beats between B-Rolls so main shot never feels static
-  const punchInBeats = [];
-  const stepSec = mode === 'montage_fast' ? 2.2 : 4.2;
-  for (let t = 3.2; t < dur - 2.0; t += stepSec * 2) {
-    const pStart = +t.toFixed(2);
-    const pEnd = +Math.min(dur - 0.5, t + stepSec * 0.85).toFixed(2);
-    const overlapsBroll = brollBeats.some((b) => pStart < b.startSec + b.durationSec + 0.4 && pEnd > b.startSec - 0.4);
-    if (!overlapsBroll && pEnd - pStart >= 1.2) {
-      punchInBeats.push({ startSec: pStart, endSec: pEnd, scale: 1.18 });
+  // Reasoned Zoom-In / Hold: only zoom at genuinely impactful moments decided by AI Brain (never mechanical loops!)
+  let punchInBeats = [];
+  if (Array.isArray(rawPunches)) {
+    const cleanedPunches = rawPunches
+      .filter((p) => p && String(p.zoomType || '').toLowerCase() !== 'hold')
+      .map((p) => {
+        const st = Math.max(1.0, Math.min(dur - 2.0, Number(p.startSec) || 0));
+        const rawEnd = Number(p.endSec) || st + 2.0;
+        const en = Math.min(dur - 0.8, Math.max(st + 1.5, Math.min(st + 3.2, rawEnd)));
+        const sc = Math.max(1.08, Math.min(1.14, Number(p.scale) || 1.11));
+        return {
+          startSec: +st.toFixed(2),
+          endSec: +en.toFixed(2),
+          scale: +sc.toFixed(2),
+          zoomType: 'smooth_push',
+          reason: String(p.reason || 'Nhấn nhẹ khoảnh khắc đắt giá').trim()
+        };
+      })
+      .filter((p) => {
+        if (p.endSec - p.startSec < 1.45) return false;
+        return !brollBeats.some((b) => p.startSec < b.startSec + b.durationSec + 0.6 && p.endSec > b.startSec - 0.6);
+      })
+      .sort((a, b) => a.startSec - b.startSec);
+
+    for (const p of cleanedPunches) {
+      const prev = punchInBeats[punchInBeats.length - 1];
+      if (!prev || p.startSec >= prev.endSec + 3.8) {
+        punchInBeats.push(p);
+      }
+      if (punchInBeats.length >= 3) break;
+    }
+  } else if (!isImage && dur >= 12 && mode !== 'pip_expert') {
+    const pStart = +(dur * 0.42).toFixed(2);
+    const pEnd = +Math.min(dur - 1.0, pStart + 2.2).toFixed(2);
+    const overlapsBroll = brollBeats.some((b) => pStart < b.startSec + b.durationSec + 0.6 && pEnd > b.startSec - 0.6);
+    if (!overlapsBroll && pEnd - pStart >= 1.5) {
+      punchInBeats.push({
+        startSec: pStart,
+        endSec: pEnd,
+        scale: 1.10,
+        zoomType: 'smooth_push',
+        reason: 'Đẩy nhẹ 110% ở điểm nhấn giữa video; các đoạn còn lại giữ khung tự nhiên'
+      });
     }
   }
 
   // Build synchronized SFX cue timeline
-  const sfxCues = [{ timeSec: 0.05, type: 'impact', label: 'Mở màn Hook 3s' }];
+  const sfxCues = [{ timeSec: 0.05, type: 'impact', label: 'Mở màn Hook' }];
   for (const b of brollBeats) {
     sfxCues.push({ timeSec: Math.max(0.1, +(b.startSec - 0.08).toFixed(2)), type: 'whoosh', label: `Vào B-Roll: ${b.topic}` });
     sfxCues.push({ timeSec: Math.max(0.2, +(b.startSec + b.durationSec - 0.1).toFixed(2)), type: 'whoosh', label: 'Quay lại video chính' });
@@ -523,28 +557,29 @@ async function measureAndPlanWithBrain({ inputPath, workDir, bgmDir = '', direct
     : 'Hãy XEM KỸ khung hình và NGHE KỸ lời thoại để xác định ĐÚNG 100% tiêu đề/đối tượng chính của video (ví dụ: miến dong, phở, thời trang, mỹ phẩm...).';
 
   const prompt = [
-    'Bạn là ĐẠO DIỄN DỰNG VIDEO CON NGƯỜI CHUYÊN NGHIỆP (Editorial TikTok/Reels 2026) — dựng tinh tế, hiện đại, chuẩn từng chi tiết, TUYỆT ĐỐI KHÔNG RƯỜM RÀ HAY LỆCH TÔNG.',
+    'Bạn là BỘ NÃO ĐẠO DIỄN CÓ LÍ TRÍ ĐỘC LẬP (Editorial TikTok/Reels 2026) — không máy móc, không lạm dụng kỹ xảo, tự cân nhắc từng giây để dựng chân thật, vừa mắt người xem.',
     titleRule,
     `Thông số video: ${probe.width}x${probe.height}, thời lượng ${probe.durationSec}s, hasAudio=${probe.hasAudio}, isImage=${isImage}. Chế độ đạo diễn yêu cầu: "${directorMode}".`,
     brollListText,
-    '6 NGUYÊN TẮC BẮT BUỘC ĐỂ EDIT ĐÚNG NHƯ CON NGƯỜI:',
-    '1. KHÓA CHẶT ĐỐI TƯỢNG CỐT LÕI (coreEntity) & MINH HỌA B-ROLL CHÍNH XÁC 100%:',
+    '7 NGUYÊN TẮC TƯ DUY ĐỂ EDIT CHÂN THẬT NHƯ CON NGƯỜI:',
+    '1. TỰ SUY LUẬN ĐỘC LẬP (Không rập khuôn): Tự nghe lời nói & nhìn khung hình thực tế xem video có cần hiệu ứng/B-Roll/Zoom không. Nếu giữ nguyên cảnh quay đã rất đẹp và chân thực -> không chèn thêm rác.',
+    '2. KHÓA CHẶT ĐỐI TƯỢNG CỐT LÕI (coreEntity) & MINH HỌA B-ROLL CHÍNH XÁC 100%:',
     '   - Trích xuất coreEntity (vd: "miến dong Việt Nam - sợi trong/xám từ tinh bột dong riềng, KHÔNG phải mì tôm vàng").',
     '   - Nếu video nói về MIẾN / MIẾN DONG: imagePrompt PHẢI mô tả "translucent grey-white thin Vietnamese dong glass vermicelli strands (mien dong), natural rustic culinary photography, STRICTLY NO yellow curly instant noodles, NO ramen, NO spaghetti, NO mi tom", searchQuery="cellophane glass vermicelli noodles".',
-    '   - Tuyệt đối KHÔNG dùng hình công nghệ/neon/trừu tượng hay món ăn khác cho video ẩm thực/bán hàng thực tế. Mỗi B-Roll đặt đúng giây mà lời nói nhắc tới chi tiết đó (syncReason).',
-    '2. NHẠC NỀN — THÀ KHÔNG CHO CÒN HƠN SAI (needsBgm, hasExistingMusic, bgmReason, bgmMood):',
-    '   - Nghe kỹ âm thanh gốc: Nếu video CÓ NGƯỜI NÓI / BÁN HÀNG / CHIA SẺ ĐỜI THỰC / ÂM THANH MÔI TRƯỜNG TỰ NHIÊN hoặc đã có nhạc sẵn -> ĐẶT `needsBgm = false`! Thà giữ âm thanh gốc trong trẻo sạch sẽ còn hơn ghép nhạc nền giả/lệch nhịp làm hỏng video.',
-    '   - Chỉ đặt `needsBgm = true` nếu video HOÀN TOÀN CÂM (không tiếng nói) hoặc video montage biến hình thuần nhạc.',
-    '3. CHUYỂN CẢNH & HIỆU ỨNG SẠCH, HIỆN ĐẠI (videoEffect, transitionStyle, recommendedTransitionMood):',
-    '   - Với video ẩm thực, bán hàng thực tế, review, đời sống: BẮT BUỘC dùng `videoEffect = "none"` (hoặc `"sharpen"` siêu nhẹ), `transitionStyle = "fade"` hoặc `"smoothleft"` nhẹ nhàng (`recommendedTransitionMood = "gentle"`), `secondaryTransition = "none"`, `stickerBadge = "none"`.',
-    '   - CẤM dùng `glitch`, `vhs`, `rgb_split`, `camera_shake`, `blur` cho video bán hàng/đồ ăn/chia sẻ thông thường!',
-    '4. CẮT ĐOẠN THỪA THÔNG MINH — KHÔNG BAO GIỜ CẮT CỤT CHỮ (cutSegments):',
-    '   - Chỉ liệt kê trong `cutSegments` [{startSec, endSec, reason}] những đoạn THẬT SỰ THỪA: ví dụ 0.0–1.2s đầu lúc mới bấm máy chưa nói, đoạn cuối lúc với tay tắt máy, đoạn nói vấp/lặp từ hoặc im lặng chết >0.8s. TUYỆT ĐỐI KHÔNG cắt vào giữa câu nói hay làm cụt lời thoại!',
-    '5. CHỮ & Ý TƯỞNG HIỆN ĐẠI 2026 — KHÔNG CỔ ĐIỂN (hookTitle, keywordCallouts, segments):',
-    '   - `hookTitle`: 3-6 từ cực chất, hiện đại, ĐÚNG CHÍNH XÁC TIÊU ĐỀ (không viết câu sáo rỗng kiểu "Nổi Bật Điểm Nhấn Ngay Hôm Nay").',
-    '   - `keywordCallouts`: Tối đa 2-3 thẻ chữ tinh gọn 2-4 từ nhấn đúng điểm đắt giá trong lời nói/tiêu đề.',
-    '   - `segments`: Nghe và chép phụ đề tiếng Việt chuẩn chính tả, từng đoạn 4-8 từ vừa nhịp thở, `startSec` và `endSec` khớp khít từng giây, `speed = 1.0` nếu có người nói.',
-    '6. TỶ LỆ KHUNG HÌNH (`recommendedRatio`): chọn "9:16", "16:9" hoặc "1:1" khớp nhất.',
+    '   - Tuyệt đối KHÔNG dùng hình công nghệ/neon/trừu tượng cho video ẩm thực/bán hàng thực tế. Mỗi B-Roll đặt đúng giây lời nói nhắc tới chi tiết đó (syncReason).',
+    '3. LÚC NÀO NÊN PHÓNG TO (Zoom-In) & LÚC NÀO PHẢI DỪNG (punchInBeats):',
+    '   - Không bao giờ phóng to thu nhỏ theo chu kỳ đều đặn vô cảm!',
+    '   - CHỈ đưa vào `punchInBeats` [{startSec, endSec, scale, zoomType, reason}] (scale nhẹ vừa mắt từ 1.09 đến 1.13, dài 1.6s–2.8s) tại khoảnh khắc ĐẮT GIÁ: lúc người nói chốt câu quan trọng/con số/giơ sản phẩm nhỏ ra trước máy VÀ góc quay đang đủ rộng để phóng nhẹ không mất đầu/trán.',
+    '   - PHẢI DỪNG PHÓNG (trả [] hoặc ít đi) nếu cảnh đã quay cận mặt, cảnh đang lia máy rung lắc, lúc cảm xúc lắng đọng tự nhiên, hoặc ngay cạnh đoạn đã có B-Roll.',
+    '4. VĂN BẢN PHỤ ĐỀ KHÍT TỪNG NHỊP GIỌNG NÓI (segments) & CHỮ HIỆN ĐẠI:',
+    '   - Nghe kỹ audio và chép lại chuẩn từng câu nói tiếng Việt. Chia mỗi segment thật gọn **3 đến 6 từ** (1.2s–2.6s), `startSec` khớp đúng lúc chữ đầu vừa phát âm và `endSec` kết thúc ngay khi dứt hơi (tuyệt đối không giữ chữ cũ trùm sang khoảng lặng hoặc lệch tiếng).',
+    '   - `hookTitle`: 3–6 từ tinh gọn hiện đại, đúng 100% tiêu đề. `keywordCallouts`: tối đa 2–3 cụm từ 2–4 từ nhấn đúng trọng tâm lời nói.',
+    '5. NHẠC NỀN — THÀ KHÔNG CHO CÒN HƠN SAI (needsBgm, hasExistingMusic):',
+    '   - Nếu video CÓ NGƯỜI NÓI / BÁN HÀNG / CHIA SẺ ĐỜI THỰC / ÂM THANH TỰ NHIÊN hoặc đã có nhạc -> ĐẶT `needsBgm = false`! Chỉ đặt `needsBgm = true` khi video câm hoặc montage thuần nhạc.',
+    '6. HIỆU ỨNG & CHUYỂN CẢNH VỪA MẮT (videoEffect, transitionStyle, recommendedTransitionMood):',
+    '   - Ưu tiên `videoEffect = "none"` (hoặc `"sharpen"` rất nhẹ), chuyển cảnh dịu `fade` / `smoothleft` (`recommendedTransitionMood = "gentle"`), `stickerBadge = "none"`. Cấm `glitch`, `vhs`, `rgb_split`, `camera_shake`, `blur` với video đời thực/bán hàng.',
+    '7. CẮT ĐOẠN THỪA THÔNG MINH (cutSegments) & TỶ LỆ (`recommendedRatio`):',
+    '   - Chỉ đưa vào `cutSegments` đoạn thật sự thừa (setup máy quay đầu/cuối, vấp lặp từ, khoảng lặng chết >0.8s). Không bao giờ cắt ngang chữ đang nói.',
     'TRẢ VỀ ĐẦY ĐỦ JSON ĐÚNG SCHEMA.'
   ].join('\n');
 
@@ -627,6 +662,20 @@ async function measureAndPlanWithBrain({ inputPath, workDir, bgmDir = '', direct
           required: ['startSec', 'endSec']
         }
       },
+      punchInBeats: {
+        type: 'array',
+        items: {
+          type: 'object',
+          properties: {
+            startSec: { type: 'number' },
+            endSec: { type: 'number' },
+            scale: { type: 'number' },
+            zoomType: { type: 'string' },
+            reason: { type: 'string' }
+          },
+          required: ['startSec', 'endSec', 'reason']
+        }
+      },
       brollBeats: {
         type: 'array',
         items: {
@@ -706,6 +755,7 @@ async function measureAndPlanWithBrain({ inputPath, workDir, bgmDir = '', direct
       'needsVoiceover',
       'voiceoverReason',
       'cutSegments',
+      'punchInBeats',
       'brollBeats',
       'keywordCallouts',
       'segments'
@@ -782,7 +832,8 @@ async function measureAndPlanWithBrain({ inputPath, workDir, bgmDir = '', direct
           chosenMode,
           finalEntity || finalSubject,
           isImage,
-          needsBroll
+          needsBroll,
+          Array.isArray(parsed.punchInBeats) ? parsed.punchInBeats : []
         );
 
         // Enforce clean, tasteful effects/transitions (never glitch/vhs/camera_shake on normal spoken/food/sales videos)

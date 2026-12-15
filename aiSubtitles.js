@@ -73,10 +73,10 @@ async function transcribeAudioWithGemini(mp3Path, opts = {}) {
     `Hãy nghe đoạn âm thanh đính kèm và chép lại lời nói sang ${languageHint}.`,
     durationHint,
     'YÊU CẦU QUAN TRỌNG:',
-    '- Chia phụ đề thành từng câu ngắn dễ đọc (khoảng 4 đến 9 từ mỗi đoạn, thời lượng 1.5 - 4 giây/đoạn).',
-    '- Mốc thời gian startSec và endSec chính xác theo giây (số thập phân), endSec > startSec, tăng dần đều.',
+    '- Chia phụ đề thành từng nhịp ngắn tự nhiên theo hơi nói (**3 đến 6 từ** mỗi đoạn, thời lượng **1.1 - 2.6 giây**/đoạn) để chữ chạy khớp khít theo từng lời người nói.',
+    '- Mốc thời gian startSec (vừa cất tiếng) và endSec (vừa dứt hơi) chính xác theo giây (số thập phân), không chồng lấn câu sau, không giữ chữ khi im lặng.',
     '- Nếu có đoạn không có tiếng người nói (chỉ có nhạc hoặc im lặng), KHÔNG bịa lời thoại.',
-    '- Kèm 1 hookTitle ngắn (tối đa 8 từ, viết hoa/nổi bật) làm tiêu đề gắn đầu video, và 1 socialCaption tự nhiên.',
+    '- Kèm 1 hookTitle ngắn gọn hiện đại (3-6 từ) bám đúng nội dung, và 1 socialCaption tự nhiên.',
     '- Trả về JSON đúng schema.'
   ].filter(Boolean).join('\n');
 
@@ -265,12 +265,12 @@ function buildAssSubtitleFile({
 }) {
   const styleCfg = SUB_THEMES[theme] || SUB_THEMES.tiktok_gold;
   const minDim = Math.min(width, height);
-  const subFontSize = Math.round(minDim * 0.044);
-  const hookFontSize = Math.round(minDim * 0.048);
-  const calloutTopSize = Math.round(minDim * 0.036);
-  const calloutGoldSize = Math.round(minDim * 0.056);
-  const wmFontSize = Math.round(minDim * 0.024);
-  const stickerFontSize = Math.round(minDim * 0.025);
+  const subFontSize = Math.round(minDim * 0.042);
+  const hookFontSize = Math.round(minDim * 0.045);
+  const calloutTopSize = Math.round(minDim * 0.034);
+  const calloutGoldSize = Math.round(minDim * 0.052);
+  const wmFontSize = Math.round(minDim * 0.023);
+  const stickerFontSize = Math.round(minDim * 0.024);
 
   const subAlign =
     subtitlePosition === 'top' ? 8 : subtitlePosition === 'middle' || subtitlePosition === 'center' ? 5 : 2;
