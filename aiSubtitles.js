@@ -272,15 +272,19 @@ function buildAssSubtitleFile({
   const wmFontSize = Math.round(minDim * 0.023);
   const stickerFontSize = Math.round(minDim * 0.024);
 
+  const isPortrait = height > width;
   const subAlign =
     subtitlePosition === 'top' ? 8 : subtitlePosition === 'middle' || subtitlePosition === 'center' ? 5 : 2;
   const subMarginV =
-    subtitlePosition === 'middle' || subtitlePosition === 'center' ? 0 : Math.round(height * 0.11);
-  const hookMarginV = Math.round(height * 0.085);
-  const calloutMarginV = Math.round(height * 0.16);
-  const wmMarginV = Math.round(height * 0.032);
-  const stickerMarginV = Math.round(height * 0.034);
-  const marginSide = Math.round(width * 0.07);
+    subtitlePosition === 'middle' || subtitlePosition === 'center'
+      ? 0
+      : Math.round(height * (isPortrait ? 0.21 : 0.10));
+  const hookMarginV = Math.round(height * (isPortrait ? 0.11 : 0.08));
+  const calloutMarginV = Math.round(height * (isPortrait ? 0.17 : 0.15));
+  const wmMarginV = Math.round(height * (isPortrait ? 0.045 : 0.032));
+  const stickerMarginV = Math.round(height * (isPortrait ? 0.045 : 0.034));
+  const marginLeft = Math.round(width * 0.065);
+  const marginRight = Math.round(width * (isPortrait ? 0.13 : 0.065));
 
   const localFontsDir = path.join(__dirname, 'fonts');
   const hasCustomFonts =
@@ -299,11 +303,11 @@ function buildAssSubtitleFile({
     '',
     '[V4+ Styles]',
     'Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding',
-    `Style: SubStyle,${subFontName},${subFontSize},${styleCfg.primary},&H00FFFFFF,${styleCfg.outline},${styleCfg.back},-1,0,0,0,100,100,0.4,0,${styleCfg.borderStyle},${styleCfg.outlineSize},${styleCfg.borderStyle === 3 ? 0 : 1.5},${subAlign},${marginSide},${marginSide},${subMarginV},1`,
-    `Style: HookStyle,${subFontName},${hookFontSize},&H00FFFFFF,&H00FFFFFF,&H000D111A,&HB80D111A,-1,0,0,0,100,100,0.6,0,3,12,0,8,${marginSide},${marginSide},${hookMarginV},1`,
-    `Style: CalloutStyle,${subFontName},${calloutTopSize},&H00F8FAFC,&H00FFFFFF,&H000D111A,&H900D111A,-1,0,0,0,100,100,0.8,0,1,2.2,1.5,8,${marginSide},${marginSide},${calloutMarginV},1`,
-    `Style: WmStyle,${subFontName},${wmFontSize},&H75FFFFFF,&H00FFFFFF,&H60000000,&H00000000,0,0,0,0,100,100,1,0,1,1.2,0,9,${marginSide},${Math.round(width * 0.045)},${wmMarginV},1`,
-    `Style: StickerStyle,${subFontName},${stickerFontSize},${stickerCfg.color},&H00FFFFFF,${stickerCfg.outline},${stickerCfg.back},-1,0,0,0,100,100,1.2,0,3,8,0,7,${Math.round(width * 0.045)},${marginSide},${stickerMarginV},1`,
+    `Style: SubStyle,${subFontName},${subFontSize},${styleCfg.primary},&H00FFFFFF,${styleCfg.outline},${styleCfg.back},-1,0,0,0,100,100,0.4,0,${styleCfg.borderStyle},${styleCfg.outlineSize},${styleCfg.borderStyle === 3 ? 0 : 1.5},${subAlign},${marginLeft},${marginRight},${subMarginV},1`,
+    `Style: HookStyle,${subFontName},${hookFontSize},&H00FFFFFF,&H00FFFFFF,&H000D111A,&HB80D111A,-1,0,0,0,100,100,0.6,0,3,12,0,8,${marginLeft},${marginRight},${hookMarginV},1`,
+    `Style: CalloutStyle,${subFontName},${calloutTopSize},&H00F8FAFC,&H00FFFFFF,&H000D111A,&H900D111A,-1,0,0,0,100,100,0.8,0,1,2.2,1.5,8,${marginLeft},${marginRight},${calloutMarginV},1`,
+    `Style: WmStyle,${subFontName},${wmFontSize},&H75FFFFFF,&H00FFFFFF,&H60000000,&H00000000,0,0,0,0,100,100,1,0,1,1.2,0,9,${marginLeft},${Math.round(width * 0.045)},${wmMarginV},1`,
+    `Style: StickerStyle,${subFontName},${stickerFontSize},${stickerCfg.color},&H00FFFFFF,${stickerCfg.outline},${stickerCfg.back},-1,0,0,0,100,100,1.2,0,3,8,0,7,${Math.round(width * 0.045)},${marginRight},${stickerMarginV},1`,
     '',
     '[Events]',
     'Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text'

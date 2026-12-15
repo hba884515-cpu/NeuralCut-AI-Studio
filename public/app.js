@@ -2486,6 +2486,14 @@
       });
     });
 
+    if ($('btnToggleSafeZone') && $('brainPreviewVideoBox')) {
+      $('btnToggleSafeZone').addEventListener('click', () => {
+        const active = $('brainPreviewVideoBox').classList.toggle('show-safezone');
+        $('btnToggleSafeZone').classList.toggle('active', active);
+        showToast(active ? 'Đã bật Lưới Vùng An Toàn TikTok/Reels!' : 'Đã tắt Lưới Vùng An Toàn.');
+      });
+    }
+
     document.querySelectorAll('#brainRatioGroup .chip-btn').forEach((btn) => {
       btn.addEventListener('click', () => {
         state.brain.ratioMode = btn.dataset.brainRatio;
@@ -4084,6 +4092,55 @@
         }
       } else {
         $('brSimplicityAudit').style.display = 'none';
+      }
+    }
+
+    // 6-KPI Pro Editor Scorecard
+    if ($('brProScorecard') && $('brProKpiGrid')) {
+      const pm = plan.proMetrics;
+      if (pm && Array.isArray(pm.items) && pm.items.length > 0) {
+        $('brProScorecard').style.display = 'flex';
+        if ($('brProOverallBadge')) $('brProOverallBadge').textContent = `Tổng điểm: ${pm.overallScore}/10`;
+        if ($('brPacingBadge')) $('brPacingBadge').textContent = `${pm.avgResetSec}s / nhịp`;
+        $('brProKpiGrid').innerHTML = pm.items.map((item) => {
+          const pct = Math.min(100, Math.max(20, Math.round((Number(item.score) || 8) * 10)));
+          return `
+            <div class="pro-kpi-item" title="${escapeHtml(item.note || '')}">
+              <div class="pro-kpi-top">
+                <span>${escapeHtml(item.label)}</span>
+                <span class="pro-kpi-score">${escapeHtml(String(item.score))}/10</span>
+              </div>
+              <div class="pro-kpi-track"><div class="pro-kpi-fill" style="width:${pct}%"></div></div>
+              <div class="pro-kpi-meta">${escapeHtml(item.metric || '')}</div>
+            </div>
+          `;
+        }).join('');
+      } else {
+        $('brProScorecard').style.display = 'none';
+      }
+    }
+
+    // Frame-by-Frame Shot Inspection Timeline
+    if ($('brFrameReadingWrap') && $('brFrameReadingList')) {
+      const readings = Array.isArray(plan.frameReading) ? plan.frameReading : [];
+      if (readings.length > 0) {
+        $('brFrameReadingWrap').style.display = 'block';
+        if ($('brShotCountBadge')) {
+          const shots = plan.proMetrics?.sceneShotCount || 1;
+          $('brShotCountBadge').textContent = `${shots} cảnh gốc • ${readings.length} mốc`;
+        }
+        $('brFrameReadingList').innerHTML = readings.map((fr) => `
+          <div class="frame-reading-row">
+            <div class="frame-reading-head">
+              <span class="frame-reading-role type-${escapeHtml(fr.badgeType || 'scene')}">${escapeHtml(fr.role || 'FRAME')}</span>
+              <span class="frame-reading-time">${escapeHtml(fr.timeRange || '')}</span>
+            </div>
+            <div class="frame-reading-detail">${escapeHtml(fr.detail || '')}</div>
+            <div class="frame-reading-reason">↳ Lý do edit: ${escapeHtml(fr.reason || '')}</div>
+          </div>
+        `).join('');
+      } else {
+        $('brFrameReadingWrap').style.display = 'none';
       }
     }
 

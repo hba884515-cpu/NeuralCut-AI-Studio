@@ -366,6 +366,26 @@
                 <div id="brSimplicityText" style="font-size:12px; color:var(--text-secondary); line-height:1.45;"></div>
               </div>
 
+              <!-- Pro Editor 6-KPI Scorecard & Frame-by-Frame Shot Reading -->
+              <div class="pro-scorecard-box" id="brProScorecard" style="display:none;">
+                <div class="pro-scorecard-head">
+                  <span>🎯 Thang Đo 6 Chỉ Số Chuẩn Edit Pro</span>
+                  <div style="display:flex; align-items:center; gap:6px; flex-wrap:wrap;">
+                    <span class="badge badge-cyan" id="brPacingBadge">—s / nhịp</span>
+                    <span class="badge badge-green" id="brProOverallBadge">—/10</span>
+                  </div>
+                </div>
+                <div class="pro-kpi-grid" id="brProKpiGrid"></div>
+              </div>
+
+              <div class="brain-storyboard-wrap" id="brFrameReadingWrap" style="display:none;">
+                <div class="control-label" style="margin-bottom:6px;">
+                  <span>🔬 Đọc Vị Từng Khung Hình &amp; Lý Do Cắt/Zoom</span>
+                  <span class="badge badge-blue" id="brShotCountBadge" style="font-size:10px;">— cảnh</span>
+                </div>
+                <div class="frame-reading-list" id="brFrameReadingList"></div>
+              </div>
+
               <div class="brain-capcut-grid" id="brCapcutGrid">
                 <div class="capcut-pill-card">
                   <span>🔀 1. Transition</span>
@@ -621,6 +641,7 @@
             <div class="panel-drag-handle" data-drag-panel="preview" title="Giữ chuột kéo di chuyển khung xem thử sang vị trí khác">
               <span class="drag-grip"><span class="drag-grip-dots">⋮⋮</span> 📺 4. KHUNG XEM THỬ VIDEO</span>
               <div class="panel-order-tools">
+                <button type="button" class="mini-hud-btn" id="btnToggleSafeZone" title="Bật/Tắt lưới đo Vùng An Toàn TikTok &amp; Reels">📱 Safe-Zone</button>
                 <span class="badge badge-green" id="brainPreviewWireBadge">Chờ tín hiệu</span>
                 <button type="button" class="mini-hud-btn" data-toggle-wide="preview" title="Mở rộng toàn hàng / 1 cột">↔</button>
               </div>
@@ -632,8 +653,13 @@
               <span>📺 ĐƯỜNG DÂY XEM THỬ VIDEO</span>
             </div>
 
-            <div class="brain-video-box" style="min-height:240px; justify-content:center;">
+            <div class="brain-video-box" id="brainPreviewVideoBox" style="position:relative; min-height:240px; justify-content:center;">
               <video id="brainPreviewPlayer" controls playsinline style="display:none;"></video>
+              <div class="brain-safezone-guide" id="brainSafezoneGuide" aria-hidden="true">
+                <div class="sz-top">Vùng Top TikTok (Tránh đặt chữ quá cao)</div>
+                <div class="sz-right">Nút Like/Share</div>
+                <div class="sz-bottom">Vùng Caption &amp; Mô tả (Chữ được đẩy lên trên +21%)</div>
+              </div>
               <div id="brainPreviewEmpty" style="text-align:center; padding:36px 16px; color:var(--text-muted); font-size:13px;">
                 <div style="font-size:32px; margin-bottom:8px;">📺</div>
                 Đường dây dẫn truyền tín hiệu từ <strong>Bộ Não 3D</strong> đã kết nối.<br />

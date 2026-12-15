@@ -149,11 +149,54 @@ async function extractAudioMp3(videoPath, outMp3Path) {
   return outMp3Path;
 }
 
+/**
+ * Detects real frame-level shot/scene boundary timestamps using FFmpeg's scene filter.
+ */
+async function detectSceneBoundaries(filePath, opts = {}) {
+  const isImage = /\.(png|jpe?g|webp)$/i.test(filePath);
+  const probe = opts.probe || await probeVideo(filePath);
+  const dur = Math.max(0.5, Number(probe?.durationSec) || 5);
+  if (isImage || dur <= 1.2) {
+    return { sceneTimes: [0], shotCount: 1 };
+  }
+
+  const threshold = Number.isFinite(Number(opts.threshold)) ? Number(opts.threshold) : 0.28;
+  try {
+    const { stderr } = await runExec(ffmpegPath, [
+      '-hide_banner',
+      '-i', filePath,
+      '-an',
+      '-vf', `fps=8,select='gt(scene,${threshold})',showinfo`,
+      '-f', 'null',
+      '-'
+    ], 35000);
+
+    const rawTimes = [0];
+    for (const line of String(stderr || '').split(/\r?\n/)) {
+      const m = line.match(/pts_time:\s*([0-9.]+)/);
+      if (m) {
+        const ts = +parseFloat(m[1]).toFixed(2);
+        if (ts > 0.65 && ts < dur - 0.5) {
+          const prev = rawTimes[rawTimes.length - 1];
+          if (ts - prev >= 0.8) rawTimes.push(ts);
+        }
+      }
+    }
+    return {
+      sceneTimes: rawTimes.slice(0, 18),
+      shotCount: rawTimes.length
+    };
+  } catch (_) {
+    return { sceneTimes: [0], shotCount: 1 };
+  }
+}
+
 module.exports = {
   ffmpegPath,
   ffprobePath,
   runExec,
   probeVideo,
   detectKeepSegments,
+  detectSceneBoundaries,
   extractAudioMp3
 };

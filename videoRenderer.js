@@ -966,8 +966,9 @@ async function runAutoEditJob(options = {}, onProgress = () => {}) {
       } else if (ch.kind === 'main_punch') {
         const delta = Math.max(0.08, Math.min(0.14, (Number(ch.punch && ch.punch.scale) || 1.11) - 1.0));
         const framesTotal = Math.max(12, Math.round(segDur * safeFps));
+        const easeZoom = `1+${delta.toFixed(3)}*if(lt(in/${framesTotal}\\,0.34)\\,1-pow(1-in/(0.34*${framesTotal})\\,3)\\,if(lt(in/${framesTotal}\\,0.74)\\,1\\,1-pow(min(1\\,(in/${framesTotal}-0.74)/0.26)\\,2)))`;
         vFilters.push(
-          `[ms${i}]fps=${safeFps},trim=start=${ch.start}:end=${tailEnd},setpts=PTS-STARTPTS,scale=${zoomUpW}:${zoomUpH}:flags=fast_bilinear,zoompan=z='1+${delta.toFixed(3)}*sin(PI*min(1,in/${framesTotal}))':x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':d=1:s=${W}x${H}:fps=${safeFps},setsar=1,format=yuv420p[seg${i}]`
+          `[ms${i}]fps=${safeFps},trim=start=${ch.start}:end=${tailEnd},setpts=PTS-STARTPTS,scale=${zoomUpW}:${zoomUpH}:flags=fast_bilinear,zoompan=z='${easeZoom}':x='iw/2-(iw/zoom/2)':y='ih*0.44-(ih/zoom*0.44)':d=1:s=${W}x${H}:fps=${safeFps},setsar=1,format=yuv420p[seg${i}]`
         );
       } else if (ch.kind === 'broll_full' && ch.brollClipPath) {
         const bIdx = nextIdx++;
@@ -1112,7 +1113,10 @@ async function runAutoEditJob(options = {}, onProgress = () => {}) {
   }
 
   const finalAudioDur = logoEndCardPath ? (Number(durCap) + 1.06).toFixed(2) : durCap;
-  const padTail = logoEndCardPath ? `,apad=pad_dur=1.20,atrim=0:${finalAudioDur}` : `,atrim=0:${durCap}`;
+  const audioPolish = ',acompressor=threshold=-16dB:ratio=2.4:attack=8:release=120,alimiter=limit=0.92:attack=5:release=60';
+  const padTail = logoEndCardPath
+    ? `${audioPolish},apad=pad_dur=1.20,atrim=0:${finalAudioDur}`
+    : `${audioPolish},atrim=0:${durCap}`;
 
   if (audioLabels.length >= 2) {
     vFilters.push(`${audioLabels.join('')}amix=inputs=${audioLabels.length}:duration=first:normalize=0${padTail}[aout]`);

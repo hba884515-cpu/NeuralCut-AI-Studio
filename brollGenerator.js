@@ -360,18 +360,44 @@ async function buildBrollClipSegment({
         if (!verifiedOk) { try { fs.rmSync(imgPath, { force: true }); } catch (_) {} }
       }
     }
+    const isRealSourceVideo = sourceVideoPath && fs.existsSync(sourceVideoPath) && !/\.(png|jpe?g|webp)$/i.test(sourceVideoPath);
+    if (!verifiedOk && isRealSourceVideo) {
+      // Authentic 2nd-Camera (B-Cam) MOVING close-up cut directly from user's real footage!
+      try {
+        const srcProbe = await probeVideo(sourceVideoPath);
+        const srcDur = Math.max(1.5, Number(srcProbe?.durationSec) || 6);
+        const grabStart = Math.max(0.15, Math.min(Math.max(0.15, srcDur - dur - 0.1), Number(beat.startSec) || 1.2));
+        const vfBCam = `crop=trunc(iw*0.72/2)*2:trunc(ih*0.72/2)*2:(iw-iw*0.72)/2:(ih-ih*0.72)/2,scale=${width}:${height}:force_original_aspect_ratio=increase:flags=fast_bilinear,crop=${width}:${height},eq=contrast=1.06:saturation=1.08:brightness=0.01,unsharp=5:5:0.75,setsar=1,fps=${fps},format=yuv420p`;
+        await runExec(ffmpegPath, [
+          '-y', '-hide_banner', '-loglevel', 'error',
+          '-ss', grabStart.toFixed(2),
+          '-i', sourceVideoPath,
+          '-t', dur.toFixed(2),
+          '-vf', vfBCam,
+          '-an',
+          ...(IS_CLOUD ? ['-threads', '2'] : []),
+          '-c:v', 'libx264', '-preset', 'ultrafast', '-crf', '23', '-pix_fmt', 'yuv420p',
+          outClipPath
+        ], workDir, 45000);
+        if (fs.existsSync(outClipPath) && fs.statSync(outClipPath).size > 4000) {
+          return outClipPath;
+        }
+      } catch (_) {}
+    }
     if (!verifiedOk) {
-      // Authentic high-res close-up crop directly from user's real product frame in the video!
+      // Authentic high-res close-up crop from source frame if video clip extraction failed or source is photo
       await extractSourceCloseUpImage(sourceVideoPath, beat.startSec, imgPath, overW, overH);
     }
     chosenSource = imgPath;
     isVideoSrc = false;
   }
 
+  // Pro Ease-In-Out motorized slider curve (soft start -> smooth glide -> gentle stop)
+  const easeTerm = `0.5*(1-cos(PI*min(1\\,t/${dur.toFixed(2)})))`;
   const panExprX = idx % 2 === 0
-    ? `min(iw-ow\\,(iw-ow)*t/${dur.toFixed(2)})`
-    : `max(0\\,(iw-ow)*(1-t/${dur.toFixed(2)}))`;
-  const panExprY = `min(ih-oh\\,(ih-oh)*0.5*(t/${dur.toFixed(2)}))`;
+    ? `(iw-ow)*${easeTerm}`
+    : `(iw-ow)*(1-${easeTerm})`;
+  const panExprY = `(ih-oh)*0.5*${easeTerm}`;
   const threadArgs = IS_CLOUD ? ['-threads', '2'] : [];
 
   if (isVideoSrc) {

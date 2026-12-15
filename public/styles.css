@@ -2942,6 +2942,234 @@ body:not(.auth-locked) .auth-gate {
   background: #000;
 }
 
+.brain-safezone-guide {
+  display: none;
+  position: absolute;
+  inset: 8px;
+  pointer-events: none;
+  border-radius: 8px;
+  overflow: hidden;
+  z-index: 6;
+}
+
+.brain-video-box.show-safezone .brain-safezone-guide {
+  display: block;
+}
+
+.brain-safezone-guide .sz-top {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 11%;
+  background: rgba(239, 68, 68, 0.24);
+  border-bottom: 1.5px dashed rgba(248, 113, 113, 0.85);
+  color: #fecaca;
+  font-size: 10px;
+  font-weight: 700;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.brain-safezone-guide .sz-right {
+  position: absolute;
+  top: 18%;
+  right: 0;
+  bottom: 22%;
+  width: 13%;
+  background: rgba(245, 158, 11, 0.22);
+  border-left: 1.5px dashed rgba(251, 191, 36, 0.85);
+  color: #fde68a;
+  font-size: 9px;
+  font-weight: 700;
+  writing-mode: vertical-rl;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.brain-safezone-guide .sz-bottom {
+  position: absolute;
+  bottom: 0;
+  left: 0;
+  right: 0;
+  height: 21%;
+  background: rgba(239, 68, 68, 0.26);
+  border-top: 1.5px dashed rgba(248, 113, 113, 0.9);
+  color: #fecaca;
+  font-size: 10px;
+  font-weight: 700;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  padding: 0 8px;
+}
+
+.pro-scorecard-box {
+  padding: 12px;
+  border-radius: 12px;
+  background: rgba(2, 10, 28, 0.72);
+  border: 1px solid rgba(52, 211, 153, 0.35);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+[data-theme="light"] .pro-scorecard-box {
+  background: rgba(241, 248, 255, 0.92);
+}
+
+.pro-scorecard-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 12.5px;
+  font-weight: 800;
+  color: #6ee7b7;
+}
+
+[data-theme="light"] .pro-scorecard-head {
+  color: #047857;
+}
+
+.pro-kpi-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+
+@media (max-width: 600px) {
+  .pro-kpi-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+.pro-kpi-item {
+  padding: 8px 10px;
+  border-radius: 9px;
+  background: rgba(15, 23, 42, 0.56);
+  border: 1px solid rgba(56, 189, 248, 0.2);
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+[data-theme="light"] .pro-kpi-item {
+  background: rgba(255, 255, 255, 0.85);
+}
+
+.pro-kpi-top {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 6px;
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--text-primary);
+}
+
+.pro-kpi-score {
+  font-family: var(--font-mono);
+  color: #34d399;
+  font-weight: 800;
+}
+
+.pro-kpi-track {
+  height: 5px;
+  border-radius: 999px;
+  background: rgba(148, 163, 184, 0.2);
+  overflow: hidden;
+}
+
+.pro-kpi-fill {
+  height: 100%;
+  border-radius: 999px;
+  background: linear-gradient(90deg, #38bdf8, #34d399);
+}
+
+.pro-kpi-meta {
+  font-size: 10.5px;
+  color: var(--cyan-400);
+  font-weight: 600;
+}
+
+.frame-reading-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  max-height: 220px;
+  overflow-y: auto;
+  padding-right: 2px;
+}
+
+.frame-reading-row {
+  padding: 8px 10px;
+  border-radius: 9px;
+  background: rgba(2, 8, 24, 0.65);
+  border: 1px solid rgba(56, 189, 248, 0.22);
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+[data-theme="light"] .frame-reading-row {
+  background: rgba(255, 255, 255, 0.9);
+}
+
+.frame-reading-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 11px;
+}
+
+.frame-reading-role {
+  padding: 2px 7px;
+  border-radius: 999px;
+  font-weight: 800;
+  font-size: 10px;
+  background: rgba(56, 189, 248, 0.16);
+  color: #7dd3fc;
+}
+
+.frame-reading-role.type-cut {
+  background: rgba(244, 63, 94, 0.18);
+  color: #fda4af;
+}
+
+.frame-reading-role.type-punch {
+  background: rgba(168, 85, 247, 0.2);
+  color: #d8b4fe;
+}
+
+.frame-reading-role.type-broll {
+  background: rgba(16, 185, 129, 0.2);
+  color: #6ee7b7;
+}
+
+.frame-reading-time {
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  color: #fde047;
+  font-weight: 700;
+}
+
+.frame-reading-detail {
+  font-size: 11.5px;
+  color: var(--text-primary);
+  line-height: 1.4;
+}
+
+.frame-reading-reason {
+  font-size: 10.5px;
+  color: var(--text-muted);
+}
+
 .brain-capcut-grid {
   display: grid;
   grid-template-columns: repeat(2, 1fr);
