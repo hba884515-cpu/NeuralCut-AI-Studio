@@ -1719,7 +1719,7 @@
           $('btnEditorViewOutputs').style.display = 'inline-flex';
         }
         state.latestResult = job.result;
-        await saveCurrentProject('done', outName);
+        try { await saveCurrentProject('done', outName); } catch (_) {}
         displayExportResult(job.result, outName);
         showToast('Video AI đã xuất thành công!');
         navigateTo('results', true);
@@ -2753,10 +2753,15 @@
       if (el) {
         el.addEventListener('click', (e) => {
           const rawHref = el.getAttribute('href') || '';
-          if (!rawHref || rawHref === '#') {
+          if (!rawHref || rawHref === '#' || rawHref.startsWith('javascript:')) {
             if (dlId === 'btnBrainDownload' && state.brain.lastResult?.outputUrl) {
               el.href = `${state.brain.lastResult.outputUrl}?download=1`;
               el.setAttribute('download', state.brain.lastResult.outputName || 'video.mp4');
+              return;
+            }
+            if ((dlId === 'btnEditorQuickDownload' || dlId === 'btnDownloadFinal') && state.latestResult?.outputUrl) {
+              el.href = `${state.latestResult.outputUrl}?download=1`;
+              el.setAttribute('download', state.latestResult.outputName || 'video.mp4');
               return;
             }
             e.preventDefault();
@@ -4791,10 +4796,6 @@
           $('brainActionHeadline').textContent = `✅ Bộ Não AI đã tự dựng xong: ${job.result.outputName}`;
           state.brain.lastResult = job.result;
           state.latestResult = job.result;
-          applyBrainPlanToEditor(job.result.brainPlan, job.result.appliedRatio);
-          await saveCurrentProject('done', job.result.outputName);
-          displayExportResult(job.result, job.result.outputName);
-
           if ($('brainPreviewPlayer')) {
             $('brainPreviewPlayer').src = job.result.outputUrl;
             $('brainPreviewPlayer').style.display = 'block';
@@ -4805,7 +4806,13 @@
           if ($('btnBrainDownload')) {
             $('btnBrainDownload').href = `${job.result.outputUrl}?download=1`;
             $('btnBrainDownload').setAttribute('download', job.result.outputName);
+            $('btnBrainDownload').style.display = 'inline-flex';
           }
+          displayExportResult(job.result, job.result.outputName);
+          try {
+            applyBrainPlanToEditor(job.result.brainPlan, job.result.appliedRatio);
+            await saveCurrentProject('done', job.result.outputName);
+          } catch (_) {}
           if ($('brainQcCard') && job.result.qcReport) {
             const qc = job.result.qcReport;
             $('brainQcCard').style.display = 'flex';

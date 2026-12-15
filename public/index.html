@@ -7,7 +7,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;600;700;800&family=JetBrains+Mono:wght@500;700&family=Orbitron:wght@600;700;800&family=Space+Grotesk:wght@500;600;700&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="/styles.css" />
+  <link rel="stylesheet" href="/styles.css?v=20261216" />
 </head>
 <body class="auth-locked">
   <div class="ai-backdrop" aria-hidden="true"></div>
@@ -707,7 +707,7 @@
               <button type="button" class="btn btn-ghost btn-sm" id="btnBrainSendToEditor">🎛️ Tinh chỉnh trong Editor</button>
               <div style="display:flex; gap:8px;">
                 <button type="button" class="btn btn-primary btn-sm" id="btnBrainOpenResultsTab">🎁 Qua Trả Kết Quả</button>
-                <a class="btn btn-neon btn-sm" id="btnBrainDownload" href="#" download>⬇️ Tải MP4</a>
+                <a class="btn btn-neon btn-sm" id="btnBrainDownload" href="javascript:void(0)">⬇️ Tải MP4</a>
               </div>
             </div>
 
@@ -760,7 +760,7 @@
             <strong id="renderStatusText">⚙️ AI đang xử lý và render video...</strong>
             <div style="display:flex; gap:8px; align-items:center;">
               <span class="badge badge-blue" id="renderPercentLabel">Đang chạy</span>
-              <a class="btn btn-neon btn-sm" id="btnEditorQuickDownload" href="#" download style="display:none;">⬇️ Tải MP4 Ngay</a>
+              <a class="btn btn-neon btn-sm" id="btnEditorQuickDownload" href="javascript:void(0)" style="display:none;">⬇️ Tải MP4 Ngay</a>
               <button type="button" class="btn btn-ghost btn-sm" id="btnEditorViewOutputs" style="display:none;">📁 Xem trong Kho Video</button>
             </div>
           </div>
@@ -1241,7 +1241,7 @@
           <div style="display:flex; gap:10px; flex-wrap:wrap;">
             <button class="btn btn-ghost" data-goto="brain">← Quay lại Bộ Não AI</button>
             <button class="btn btn-ghost" id="btnRefreshOutputs">🔄 Làm mới danh sách</button>
-            <a class="btn btn-neon" id="btnDownloadFinal" href="#" download style="display:none;">⬇️ Tải Video MP4</a>
+            <a class="btn btn-neon" id="btnDownloadFinal" href="javascript:void(0)" style="display:none;">⬇️ Tải Video MP4</a>
           </div>
         </div>
 
@@ -1540,6 +1540,6 @@
 
   <div class="toast-stack" id="toastStack"></div>
 
-  <script src="/app.js"></script>
+  <script src="/app.js?v=20261216"></script>
 </body>
 </html>
