@@ -738,6 +738,8 @@ async function measureAndPlanWithBrain({
   directorMode = 'auto',
   brollNames = [],
   videoTitle = '',
+  videoGoal = 'auto',
+  brollPolicy = 'allow_ai_stock',
   photoPrompt = '',
   photoDurationSec = 10,
   photoCameraMove = 'auto'
@@ -789,6 +791,8 @@ async function measureAndPlanWithBrain({
       photoCameraMove,
       brollNames
     });
+    fb.videoGoal = videoGoal;
+    fb.brollPolicy = brollPolicy;
     return { probe, silenceInfo, sceneInfo, plan: fb, source: 'heuristic_no_key' };
   }
 
@@ -796,7 +800,19 @@ async function measureAndPlanWithBrain({
   const inputBlocks = [];
   const brollListText = Array.isArray(brollNames) && brollNames.length > 0
     ? `Người dùng có đính kèm ${brollNames.length} tệp minh họa riêng: ${brollNames.map((n, i) => `[${i}] ${n}`).join(', ')}. Hãy gán userAssetIndex phù hợp nếu khớp nội dung!`
-    : 'Người dùng chỉ nạp 1 nguồn chính: hãy viết imagePrompt tiếng Anh CỰC KỲ CHI TIẾT về chất liệu & hình dáng thực tế + searchQuery tiếng Anh chính xác!';
+    : (brollPolicy === 'authentic_only'
+        ? 'CHẾ ĐỘ CHỈ DÙNG CẢNH THẬT (KHÔNG TỰ BỊA B-ROLL): Nếu người dùng không nạp tệp minh họa, chỉ gợi ý brollBeats để cắt góc cận B-Cam trực tiếp từ video gốc + chữ nhấn mạnh, không bịa ảnh ngoài!'
+        : 'Người dùng chỉ nạp 1 nguồn chính: hãy viết imagePrompt tiếng Anh CỰC KỲ CHI TIẾT về chất liệu & hình dáng thực tế + searchQuery tiếng Anh chính xác!');
+
+  const GOAL_MAP = {
+    tiktok_sales: 'MỤC TIÊU: Video bán hàng / chốt đơn TikTok Shop — mở đầu đi thẳng sản phẩm, giữ giọng thật sạch sẽ, cận cảnh chân thực sản phẩm & lợi ích, không nhồi hiệu ứng rối mắt.',
+    product_review: 'MỤC TIÊU: Review / Đánh giá sản phẩm thực tế — giữ độ tin cậy tự nhiên, chèn B-Roll/B-Cam ngay câu mô tả chi tiết, chữ gọn tinh tế.',
+    reels_story: 'MỤC TIÊU: Reels / Vlog kể chuyện cảm xúc — nhịp cắt mượt (fade / dissolve), hạn chế rung giật, chữ hiện đại tối giản.',
+    youtube_edu: 'MỤC TIÊU: Video hướng dẫn / kiến thức YouTube — nhịp nói rõ từng ý (keywordCallouts nhấn từ khóa chính), bố cục chuyên nghiệp 16:9 hoặc 9:16.',
+    podcast_clip: 'MỤC TIÊU: Trích đoạn Podcast / Chuyên gia — giữ trọn câu nói, không cắt giữa từ, ưu tiên PiP góc màn hình & chữ nhấn 2 tông.',
+    auto: ''
+  };
+  const goalRule = GOAL_MAP[videoGoal] || '';
 
   const titleRule = cleanTitle
     ? `TIÊU ĐỀ / CHỦ ĐỀ BẮT BUỘC DO NGƯỜI DÙNG CHỐT: "${cleanTitle}". Mọi ý tưởng, phụ đề, text callout, và ảnh minh họa B-Roll PHẢI bám sát 100% đúng đối tượng trong tiêu đề này, KHÔNG ĐƯỢC LỆCH SANG MÓN KHÁC.`
@@ -818,6 +834,7 @@ async function measureAndPlanWithBrain({
 
   const prompt = [
     'Bạn là BỘ NÃO ĐẠO DIỄN CÓ LÍ TRÍ ĐỘC LẬP (Editorial TikTok/Reels 2026) — không máy móc, không lạm dụng kỹ xảo, tự cân nhắc từng giây để dựng chân thật, vừa mắt người xem.',
+    goalRule,
     titleRule,
     sceneTimingInfo,
     photoDirective,
@@ -1171,6 +1188,8 @@ async function measureAndPlanWithBrain({
         geminiPlan.proMetrics = audit.proMetrics;
         geminiPlan.frameReading = audit.frameReading;
         geminiPlan.proScoreAfter = audit.proMetrics.overallScore;
+        geminiPlan.videoGoal = videoGoal;
+        geminiPlan.brollPolicy = brollPolicy;
 
         return {
           probe,
@@ -1185,22 +1204,25 @@ async function measureAndPlanWithBrain({
     }
   }
 
+  const fbPlan = buildFallbackBrainPlan({
+    probe,
+    silenceInfo,
+    sceneInfo,
+    isImage,
+    directorMode,
+    videoTitle: cleanTitle,
+    photoPrompt: cleanPhotoPrompt,
+    photoCameraMove,
+    brollNames
+  });
+  fbPlan.videoGoal = videoGoal;
+  fbPlan.brollPolicy = brollPolicy;
   return {
     probe,
     silenceInfo,
     sceneInfo,
     source: 'heuristic_fallback',
-    plan: buildFallbackBrainPlan({
-      probe,
-      silenceInfo,
-      sceneInfo,
-      isImage,
-      directorMode,
-      videoTitle: cleanTitle,
-      photoPrompt: cleanPhotoPrompt,
-      photoCameraMove,
-      brollNames
-    })
+    plan: fbPlan
   };
 }
 

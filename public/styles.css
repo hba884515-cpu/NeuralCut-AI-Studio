@@ -3170,6 +3170,81 @@ body:not(.auth-locked) .auth-gate {
   color: var(--text-muted);
 }
 
+.sb-beat-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  flex-shrink: 0;
+}
+
+.sb-mini-btn {
+  padding: 2px 7px;
+  font-size: 10px;
+  font-weight: 700;
+  border-radius: 6px;
+  border: 1px solid rgba(56, 189, 248, 0.35);
+  background: rgba(15, 23, 42, 0.72);
+  color: #e2e8f0;
+  cursor: pointer;
+}
+
+.sb-mini-btn:hover {
+  border-color: var(--cyan-400);
+  color: var(--cyan-400);
+}
+
+.sb-mini-btn.danger {
+  border-color: rgba(244, 63, 94, 0.4);
+  color: #fda4af;
+}
+
+.sb-mini-btn.danger:hover {
+  background: rgba(244, 63, 94, 0.18);
+  color: #fff;
+}
+
+.brain-qc-card {
+  padding: 12px;
+  border-radius: 12px;
+  background: rgba(2, 12, 26, 0.8);
+  border: 1px solid rgba(52, 211, 153, 0.38);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.brain-qc-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 12px;
+  font-weight: 800;
+  color: #6ee7b7;
+}
+
+.brain-qc-checks {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.qc-check-pill {
+  padding: 4px 8px;
+  border-radius: 8px;
+  font-size: 10.5px;
+  font-weight: 700;
+  background: rgba(16, 185, 129, 0.14);
+  border: 1px solid rgba(52, 211, 153, 0.35);
+  color: #a7f3d0;
+}
+
+.qc-check-pill.fail {
+  background: rgba(239, 68, 68, 0.16);
+  border-color: rgba(248, 113, 113, 0.45);
+  color: #fecaca;
+}
+
 .brain-capcut-grid {
   display: grid;
   grid-template-columns: repeat(2, 1fr);

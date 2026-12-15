@@ -9,6 +9,7 @@ const { transcribeAudioWithGemini, buildSegmentsFromText } = require('./aiSubtit
 const { ensureBuiltInBgms, synthesizeVietnameseVoiceover, measureAndPlanWithBrain, analyzeReferenceStyle } = require('./aiBrain');
 const { ensureBuiltInSfx } = require('./sfxEngine');
 const { runAutoEditJob } = require('./videoRenderer');
+const { runOutputQC } = require('./qcInspector');
 const { TREND_SOURCES, loadTemplateStore, scanAndGrowTemplates, addTemplateFromReferenceDna } = require('./templateScanner');
 const { COOKIE_NAME, SESSION_TTL_MS, getSessionFromRequest, loginUser, registerUser, logoutSession } = require('./authStore');
 
@@ -683,6 +684,8 @@ const server = http.createServer(async (req, res) => {
       await ensureBuiltInBgms(BGM_DIR);
       const directorMode = String(body.directorMode || 'auto');
       const videoTitle = String(body.videoTitle || '').trim();
+      const videoGoal = String(body.videoGoal || 'auto').trim();
+      const brollPolicy = String(body.brollPolicy || 'allow_ai_stock').trim();
       const photoPrompt = String(body.photoPrompt || '').trim();
       const photoDurationSec = Math.max(6, Math.min(25, Number(body.photoDurationSec) || 10));
       const photoCameraMove = String(body.photoCameraMove || 'auto').trim();
@@ -696,6 +699,8 @@ const server = http.createServer(async (req, res) => {
           directorMode,
           brollNames,
           videoTitle,
+          videoGoal,
+          brollPolicy,
           photoPrompt,
           photoDurationSec,
           photoCameraMove
@@ -811,6 +816,8 @@ const server = http.createServer(async (req, res) => {
       };
 
       const reqVideoTitle = String(body.videoTitle || '').trim();
+      const reqVideoGoal = String(body.videoGoal || 'auto').trim();
+      const reqBrollPolicy = String(body.brollPolicy || 'allow_ai_stock').trim();
       const reqMediaMode = String(body.mediaMode || 'auto');
       const reqPhotoPrompt = String(body.photoPrompt || '').trim();
       const reqPhotoDurationSec = Math.max(6, Math.min(25, Number(body.photoDurationSec) || 10));
@@ -842,6 +849,8 @@ const server = http.createServer(async (req, res) => {
             directorMode,
             brollNames,
             videoTitle: reqVideoTitle,
+            videoGoal: reqVideoGoal,
+            brollPolicy: reqBrollPolicy,
             photoPrompt: reqPhotoPrompt,
             photoDurationSec: reqPhotoDurationSec,
             photoCameraMove: reqPhotoCameraMove
@@ -996,11 +1005,22 @@ const server = http.createServer(async (req, res) => {
           enableSfx: body.enableSfx !== false,
           enableLogoEndCard: body.enableLogoEndCard !== undefined ? Boolean(body.enableLogoEndCard) : Boolean(plan.logoEndCard),
           userBrollPaths,
+          brollPolicy: reqBrollPolicy,
           sfxDir: SFX_DIR
         }, (msg, meta) => {
           const ph = msg ? (msg.includes('B-Roll') || msg.includes('ghép') || msg.includes('cắt') ? 'cutting' : msg.includes('render') ? 'effects' : null) : null;
           pushLog(msg, ph, meta);
         });
+
+        pushLog('🔍 Đang chạy QC tự động kiểm tra khung đen, âm thanh & tỷ lệ đầu ra...', 'effects', { pct: 98 });
+        const qcReport = await runOutputQC({
+          outputPath,
+          expectedRatio: finalRatio,
+          expectedAudio: Boolean(resData.origProbe?.hasAudio || voiceoverPath || bgmPath),
+          brollCount: resData.brollCount || 0,
+          subtitleCount: Array.isArray(resData.segments) ? resData.segments.length : 0
+        });
+        pushLog(qcReport.summary, 'done');
 
         jobState.brainPhase = 'done';
         jobState.progressPct = 100;
@@ -1020,7 +1040,9 @@ const server = http.createServer(async (req, res) => {
           appliedRatio: finalRatio,
           usedVoiceover: Boolean(voiceoverPath),
           usedBgm: bgmPath ? path.basename(bgmPath) : '',
-          brollCount: resData.brollCount || 0
+          brollCount: resData.brollCount || 0,
+          brollSources: resData.brollSources || [],
+          qcReport
         };
       })().catch(err => {
         const cleanErr = String(err && err.message ? err.message : 'Lỗi Bộ Não AI tự hành').replace(/\s+/g, ' ').trim().slice(0, 240);

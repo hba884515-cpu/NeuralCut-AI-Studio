@@ -4171,7 +4171,7 @@
 
     if ($('brStoryboardWrap') && $('brStoryboardList')) {
       const items = [];
-      brollBeats.forEach((b) => {
+      brollBeats.forEach((b, idx) => {
         const modeLbl = b.layout === 'pip_corner' ? '🪟 PiP Góc Màn Hình' : '🎞️ B-Roll Minh Họa';
         const bStart = Number(b.startSec) || 0;
         const bEnd = b.endSec ? Number(b.endSec) : bStart + (Number(b.durationSec) || 2.2);
@@ -4180,27 +4180,34 @@
           t: bStart,
           cls: '',
           text: `${modeLbl}: ${b.topic || b.prompt || b.imagePrompt || 'Cảnh minh họa AI'}${reasonTag}`,
-          time: `${bStart.toFixed(1)}s–${bEnd.toFixed(1)}s`
+          time: `${bStart.toFixed(1)}s–${bEnd.toFixed(1)}s`,
+          kind: 'broll',
+          idx,
+          layout: b.layout || 'fullscreen'
         });
       });
       if (Array.isArray(plan.cutSegments) && plan.cutSegments.length > 0) {
-        plan.cutSegments.forEach((cs) => {
+        plan.cutSegments.forEach((cs, idx) => {
           items.push({
             t: Number(cs.startSec) || 0,
             cls: 'is-endcard',
             text: `✂️ Cắt đoạn thừa: ${cs.reason || 'Setup đầu/cuối hoặc khoảng vấp'}`,
-            time: `${Number(cs.startSec || 0).toFixed(1)}s–${Number(cs.endSec || 0).toFixed(1)}s`
+            time: `${Number(cs.startSec || 0).toFixed(1)}s–${Number(cs.endSec || 0).toFixed(1)}s`,
+            kind: 'cut',
+            idx
           });
         });
       }
       if (punchBeats.length > 0) {
-        punchBeats.forEach((p) => {
+        punchBeats.forEach((p, idx) => {
           const zoom = p.zoomPct || (p.scale ? Math.round(Number(p.scale) * 100) : 111);
           items.push({
             t: Number(p.startSec) || 0,
             cls: 'is-punch',
             text: `🔍 Phóng mượt ${zoom}% (${p.reason || 'Nhấn nhẹ câu chốt'})`,
-            time: `${Number(p.startSec || 0).toFixed(1)}s–${Number(p.endSec || 0).toFixed(1)}s`
+            time: `${Number(p.startSec || 0).toFixed(1)}s–${Number(p.endSec || 0).toFixed(1)}s`,
+            kind: 'punch',
+            idx
           });
         });
       } else {
@@ -4211,14 +4218,16 @@
           time: 'Toàn bài'
         });
       }
-      callouts.forEach((c) => {
+      callouts.forEach((c, idx) => {
         const top = c.topLine || c.topText || '';
         const gold = c.goldHighlight || c.highlightText || '';
         items.push({
           t: Number(c.startSec) || 0,
           cls: 'is-callout',
           text: `💥 Chữ nhấn hiện đại: "${top}${top && gold ? ' / ' : ''}${gold}"`,
-          time: `${Number(c.startSec || 0).toFixed(1)}s–${Number(c.endSec || 0).toFixed(1)}s`
+          time: `${Number(c.startSec || 0).toFixed(1)}s–${Number(c.endSec || 0).toFixed(1)}s`,
+          kind: 'callout',
+          idx
         });
       });
       if (Array.isArray(plan.segments) && plan.segments.length > 0) {
@@ -4250,11 +4259,42 @@
       if (items.length > 0) {
         $('brStoryboardWrap').style.display = 'block';
         $('brStoryboardList').innerHTML = items
-          .map(
-            (it) =>
-              `<div class="storyboard-beat-item ${it.cls}"><span>${escapeHtml(it.text)}</span><span class="storyboard-beat-time">${escapeHtml(it.time)}</span></div>`
-          )
+          .map((it) => {
+            const pipBtn = it.kind === 'broll'
+              ? `<button type="button" class="sb-mini-btn" data-sb-toggle-pip="${it.idx}" title="Đổi kiểu hiển thị B-Roll: Full màn hình ↔ PiP góc">${it.layout === 'pip_corner' ? 'Full' : 'PiP'}</button>`
+              : '';
+            const rmBtn = it.kind
+              ? `<button type="button" class="sb-mini-btn danger" data-sb-remove="${it.kind}:${it.idx}" title="Bỏ cảnh/hiệu ứng này khỏi bản dựng">✕ Bỏ</button>`
+              : '';
+            const actions = (pipBtn || rmBtn) ? `<span class="sb-beat-actions">${pipBtn}${rmBtn}</span>` : '';
+            return `<div class="storyboard-beat-item ${it.cls}"><span>${escapeHtml(it.text)}</span><span style="display:inline-flex;align-items:center;gap:6px;flex-shrink:0;"><span class="storyboard-beat-time">${escapeHtml(it.time)}</span>${actions}</span></div>`;
+          })
           .join('');
+
+        $('brStoryboardList').querySelectorAll('[data-sb-toggle-pip]').forEach((btn) => {
+          btn.addEventListener('click', () => {
+            const bIdx = Number(btn.dataset.sbTogglePip);
+            const targetBeat = state.brain.lastPlan?.storyboard?.brollBeats?.[bIdx];
+            if (!targetBeat) return;
+            targetBeat.layout = targetBeat.layout === 'pip_corner' ? 'fullscreen' : 'pip_corner';
+            renderBrainPlan(state.brain.lastPlan);
+            showToast(`Đã đổi cảnh B-Roll #${bIdx + 1} sang ${targetBeat.layout === 'pip_corner' ? 'PiP góc' : 'Toàn màn hình'}`);
+          });
+        });
+        $('brStoryboardList').querySelectorAll('[data-sb-remove]').forEach((btn) => {
+          btn.addEventListener('click', () => {
+            const [kind, rawIdx] = String(btn.dataset.sbRemove || '').split(':');
+            const idxNum = Number(rawIdx);
+            const p = state.brain.lastPlan;
+            if (!p || !Number.isInteger(idxNum)) return;
+            if (kind === 'broll' && p.storyboard?.brollBeats) p.storyboard.brollBeats.splice(idxNum, 1);
+            else if (kind === 'punch' && p.storyboard?.punchInBeats) p.storyboard.punchInBeats.splice(idxNum, 1);
+            else if (kind === 'callout' && p.storyboard?.keywordCallouts) p.storyboard.keywordCallouts.splice(idxNum, 1);
+            else if (kind === 'cut' && Array.isArray(p.cutSegments)) p.cutSegments.splice(idxNum, 1);
+            renderBrainPlan(p);
+            showToast('Đã cập nhật Storyboard — AI sẽ dựng đúng theo danh sách bạn giữ!');
+          });
+        });
       } else {
         $('brStoryboardWrap').style.display = 'none';
       }
@@ -4468,10 +4508,13 @@
     try {
       const directorMode = $('brainDirectorMode')?.value || state.brain.directorMode || 'auto';
       const videoTitle = $('brainVideoTitleInput')?.value.trim() || '';
+      const videoGoal = $('brainGoalSelect')?.value || 'auto';
+      const brollPolicy = $('brainBrollPolicySelect')?.value || 'authentic_only';
       const photoPrompt = $('brainPhotoPromptInput')?.value.trim() || '';
       const photoDurationSec = Number($('brainPhotoDurationSelect')?.value) || 10;
       const photoCameraMove = $('brainPhotoCameraSelect')?.value || 'auto';
       const photoKey = `${state.brain.mediaMode || 'video'}|${photoPrompt}|${photoDurationSec}|${photoCameraMove}`;
+      const briefKey = `${videoGoal}|${brollPolicy}|${directorMode}`;
       const brollNames = getSelectedBrainBrollNames();
       const res = await api('/api/brain/measure', {
         method: 'POST',
@@ -4480,6 +4523,8 @@
           directorMode,
           brollNames,
           videoTitle,
+          videoGoal,
+          brollPolicy,
           mediaMode: state.brain.mediaMode || 'video',
           photoPrompt,
           photoDurationSec,
@@ -4490,6 +4535,7 @@
         res.plan._forFile = target;
         res.plan._titleKey = videoTitle;
         res.plan._photoKey = photoKey;
+        res.plan._briefKey = briefKey;
       }
       setBrainPhase('planning', false);
       renderBrainPlan(res.plan);
@@ -4526,6 +4572,7 @@
     $('btnBrainExecute').disabled = true;
     if ($('brainDoneNoticeBar')) $('brainDoneNoticeBar').classList.remove('active');
     if ($('brainPreviewActions')) $('brainPreviewActions').style.display = 'none';
+    if ($('brainQcCard')) $('brainQcCard').style.display = 'none';
     if ($('brainPreviewPlayer')) {
       $('brainPreviewPlayer').pause();
       $('brainPreviewPlayer').removeAttribute('src');
@@ -4554,22 +4601,28 @@
     try {
       const directorMode = $('brainDirectorMode')?.value || state.brain.directorMode || 'auto';
       const videoTitle = $('brainVideoTitleInput')?.value.trim() || '';
+      const videoGoal = $('brainGoalSelect')?.value || 'auto';
+      const brollPolicy = $('brainBrollPolicySelect')?.value || 'authentic_only';
       const photoPrompt = $('brainPhotoPromptInput')?.value.trim() || '';
       const photoCameraMove = $('brainPhotoCameraSelect')?.value || 'auto';
       const photoKey = `${state.brain.mediaMode || 'video'}|${photoPrompt}|${photoDurationSec}|${photoCameraMove}`;
+      const briefKey = `${videoGoal}|${brollPolicy}|${directorMode}`;
       const brollNames = getSelectedBrainBrollNames();
       const selTpl = state.brain.selectedTemplate;
       const canReusePlan = Boolean(
         state.brain.lastPlan &&
         state.brain.lastPlan._forFile === target &&
         (state.brain.lastPlan._titleKey || '') === videoTitle &&
-        (state.brain.lastPlan._photoKey || '') === photoKey
+        (state.brain.lastPlan._photoKey || '') === photoKey &&
+        (!state.brain.lastPlan._briefKey || state.brain.lastPlan._briefKey === briefKey)
       );
       const startRes = await api('/api/brain/autopilot', {
         method: 'POST',
         body: JSON.stringify({
           inputName: target,
           videoTitle,
+          videoGoal,
+          brollPolicy,
           mediaMode: state.brain.mediaMode || 'video',
           photoPrompt,
           photoDurationSec,
@@ -4661,6 +4714,32 @@
           if ($('brainDownload')) {
             $('brainDownload').href = `${job.result.outputUrl}?download=1`;
             $('brainDownload').setAttribute('download', job.result.outputName);
+          }
+          if ($('brainQcCard') && job.result.qcReport) {
+            const qc = job.result.qcReport;
+            $('brainQcCard').style.display = 'flex';
+            if ($('brainQcScoreBadge')) {
+              $('brainQcScoreBadge').textContent = qc.passed ? `✅ ${qc.score}/10 Đạt chuẩn` : `⚠️ ${qc.score}/10`;
+              $('brainQcScoreBadge').className = qc.passed ? 'badge badge-green' : 'badge badge-purple';
+            }
+            if ($('brainQcSummary')) $('brainQcSummary').textContent = qc.summary || '';
+            if ($('brainQcChecks') && Array.isArray(qc.checks)) {
+              $('brainQcChecks').innerHTML = qc.checks
+                .map((c) => `<span class="qc-check-pill ${c.passed ? '' : 'fail'}">${c.passed ? '✓' : '✕'} ${escapeHtml(c.label)}: ${escapeHtml(c.value)}</span>`)
+                .join('');
+            }
+            if ($('brainQcSources')) {
+              const srcs = Array.isArray(job.result.brollSources) ? job.result.brollSources : [];
+              const srcLabelMap = {
+                user_asset: 'Tư liệu bạn nạp',
+                source_bcam: 'B-Cam trích từ video gốc',
+                wikimedia_stock: 'Ảnh thư viện thật',
+                ai_generated: 'AI minh họa (đã Vision Gate)'
+              };
+              $('brainQcSources').textContent = srcs.length
+                ? `Nguồn minh họa thực tế: ${srcs.map((s) => `${s.topic} [${srcLabelMap[s.sourceType] || s.sourceType}]`).join(' • ')}`
+                : 'Nguồn hình ảnh: 100% cảnh quay gốc của bạn.';
+            }
           }
           if ($('brainDoneFileLabel')) $('brainDoneFileLabel').textContent = job.result.outputName;
           if ($('brainDoneNoticeBar')) $('brainDoneNoticeBar').classList.add('active');

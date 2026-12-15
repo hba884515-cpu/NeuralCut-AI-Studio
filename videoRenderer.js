@@ -653,6 +653,7 @@ async function runAutoEditJob(options = {}, onProgress = () => {}) {
     enableSfx = true,
     enableLogoEndCard = false,
     userBrollPaths = [],
+    brollPolicy = 'allow_ai_stock',
     sfxDir = path.join(__dirname, 'sfx')
   } = options;
 
@@ -809,6 +810,7 @@ async function runAutoEditJob(options = {}, onProgress = () => {}) {
   const xfadeDur = 0.24;
 
   let brollClips = [];
+  let brollSources = [];
   let logoEndCardPath = '';
   let directorChunks = [];
 
@@ -821,11 +823,12 @@ async function runAutoEditJob(options = {}, onProgress = () => {}) {
     if (brollChunks.length > 0) {
       for (let i = 0; i < brollChunks.length; i++) {
         const bPct = 36 + Math.round((i / brollChunks.length) * 10);
-        onProgress(`🎬 Đang tạo & dựng B-Roll ${i + 1}/${brollChunks.length}: ${brollChunks[i].broll.topic || 'minh họa'}...`, { pct: bPct });
+        onProgress(`🎬 Đang dựng cảnh minh họa ${i + 1}/${brollChunks.length}: ${brollChunks[i].broll.topic || 'cận cảnh'}...`, { pct: bPct });
         const ch = brollChunks[i];
         const bDurWithTail = +(ch.end - ch.start + xfadeDur + 0.2).toFixed(2);
+        const beatCopy = { ...ch.broll, durationSec: bDurWithTail };
         const clipOut = await buildBrollClipSegment({
-          beat: { ...ch.broll, durationSec: bDurWithTail },
+          beat: beatCopy,
           idx: i,
           workDir,
           width: W,
@@ -835,10 +838,15 @@ async function runAutoEditJob(options = {}, onProgress = () => {}) {
           userBrollPaths,
           sourceVideoPath: clipPath,
           videoTitle,
-          coreEntity
+          coreEntity,
+          brollPolicy
         });
         ch.brollClipPath = clipOut;
         brollClips.push(clipOut);
+        brollSources.push({
+          topic: ch.broll.topic || `Cảnh ${i + 1}`,
+          sourceType: beatCopy._resolvedSourceType || 'source_bcam'
+        });
       }
     }
 
@@ -1162,7 +1170,8 @@ async function runAutoEditJob(options = {}, onProgress = () => {}) {
     socialCaption: generatedCaption,
     segments,
     aiWarning,
-    brollCount: brollClips.length
+    brollCount: brollClips.length,
+    brollSources
   };
 }
 

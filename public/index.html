@@ -490,6 +490,18 @@
             </div>
 
             <div class="control-group">
+              <div class="control-label"><span>🎯 Mục tiêu &amp; Nền tảng video (Brief Bước 1)</span></div>
+              <select class="select" id="brainGoalSelect">
+                <option value="auto">🧠 Bộ Não AI tự nhận diện mục tiêu</option>
+                <option value="tiktok_sales">🛒 TikTok Shop / Bán hàng thật (Giữ thoại sạch, cận sản phẩm)</option>
+                <option value="product_review">🎥 Review / Chia sẻ chân thực</option>
+                <option value="reels_story">🎬 Reels / Vlog kể chuyện cảm xúc mượt</option>
+                <option value="youtube_edu">📺 YouTube / Hướng dẫn kiến thức</option>
+                <option value="podcast_clip">🎙️ Podcast / Trích đoạn chuyên gia (PiP + Chữ nhấn)</option>
+              </select>
+            </div>
+
+            <div class="control-group">
               <div class="control-label">
                 <span>🎯 Tiêu đề / Chủ đề chính (Khóa chuẩn B-Roll &amp; Text)</span>
               </div>
@@ -571,8 +583,14 @@
               </div>
               <input type="file" id="brollFileInput" accept="video/*,image/*" multiple style="display:none;" />
               <select class="select" id="brainBrollSelect" multiple size="2" style="min-height:58px;">
-                <option value="">✨ Để trống = AI tự tìm &amp; vẽ minh họa đúng nội dung video</option>
+                <option value="">✨ Để trống = Dùng cảnh thật của bạn hoặc theo chính sách bên dưới</option>
               </select>
+              <div style="margin-top:6px;">
+                <select class="select" id="brainBrollPolicySelect">
+                  <option value="authentic_only" selected>🛡️ Chỉ dùng cảnh bạn nạp &amp; B-Cam gốc (Không tự bịa AI)</option>
+                  <option value="allow_ai_stock">✨ Cho phép AI / Kho ảnh minh họa bổ sung (có Vision Gate)</option>
+                </select>
+              </div>
             </div>
 
             <div class="control-group">
@@ -673,6 +691,16 @@
                 <button type="button" class="btn btn-primary btn-sm" id="btnBrainOpenResultsTab">🎁 Qua Trả Kết Quả</button>
                 <a class="btn btn-neon btn-sm" id="btnBrainDownload" href="#" download>⬇️ Tải MP4</a>
               </div>
+            </div>
+
+            <div class="brain-qc-card" id="brainQcCard" style="display:none;">
+              <div class="brain-qc-head">
+                <span>🛡️ Báo Cáo QC Tự Động (Trước Khi Giao Video)</span>
+                <span class="badge badge-green" id="brainQcScoreBadge">—/10</span>
+              </div>
+              <div id="brainQcSummary" style="font-size:11.5px; color:var(--text-secondary);"></div>
+              <div class="brain-qc-checks" id="brainQcChecks"></div>
+              <div id="brainQcSources" style="font-size:11px; color:var(--cyan-400);"></div>
             </div>
           </div>
         </div>

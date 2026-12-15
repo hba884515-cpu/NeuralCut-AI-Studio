@@ -306,7 +306,8 @@ async function buildBrollClipSegment({
   userBrollPaths = [],
   sourceVideoPath = '',
   videoTitle = '',
-  coreEntity = ''
+  coreEntity = '',
+  brollPolicy = 'allow_ai_stock'
 }) {
   const dur = Math.max(1.2, Math.min(5.0, Number(beat.durationSec) || 2.4));
   const outClipPath = path.join(workDir, `broll_seg_${idx}.mp4`);
@@ -324,42 +325,50 @@ async function buildBrollClipSegment({
 
   if (chosenSource && fs.existsSync(chosenSource)) {
     isVideoSrc = /\.(mp4|mov|mkv|webm|m4v)$/i.test(chosenSource);
+    beat._resolvedSourceType = 'user_asset';
   } else {
-    // Priority 2: Subject-guarded Gemini Nano Banana 2.1 -> Wikimedia Real Photo -> Pollinations -> Authentic Video Close-Up
     const imgPath = path.join(workDir, `broll_img_${idx}.jpg`);
-    const refFramePath = path.join(workDir, `broll_ref_${idx}.jpg`);
-    if (sourceVideoPath && fs.existsSync(sourceVideoPath)) {
-      try {
-        await extractSourceCloseUpImage(sourceVideoPath, beat.startSec, refFramePath, 540, 540);
-      } catch (_) {}
-    }
-
-    const { enrichedPrompt, safeSearch, negativeSummary } = applyVietnameseSubjectGuardrails({
-      prompt: beat.imagePrompt || beat.topic,
-      searchQuery: beat.searchQuery,
-      topic: beat.topic,
-      videoTitle,
-      coreEntity
-    });
-    const verifyCtx = { videoTitle, coreEntity, topic: beat.topic, negativeSummary };
-
+    const allowFabricated = brollPolicy !== 'authentic_only';
     let verifiedOk = false;
-    if (await tryGeminiImage(enrichedPrompt, imgPath, ratio, refFramePath)) {
-      verifiedOk = await verifyBrollImageMatchesSubject(imgPath, verifyCtx);
-      if (!verifiedOk) { try { fs.rmSync(imgPath, { force: true }); } catch (_) {} }
-    }
-    if (!verifiedOk && safeSearch) {
-      if (await tryWikimediaCommonsPhoto(safeSearch, imgPath)) {
+
+    if (allowFabricated) {
+      const refFramePath = path.join(workDir, `broll_ref_${idx}.jpg`);
+      if (sourceVideoPath && fs.existsSync(sourceVideoPath)) {
+        try {
+          await extractSourceCloseUpImage(sourceVideoPath, beat.startSec, refFramePath, 540, 540);
+        } catch (_) {}
+      }
+
+      const { enrichedPrompt, safeSearch, negativeSummary } = applyVietnameseSubjectGuardrails({
+        prompt: beat.imagePrompt || beat.topic,
+        searchQuery: beat.searchQuery,
+        topic: beat.topic,
+        videoTitle,
+        coreEntity
+      });
+      const verifyCtx = { videoTitle, coreEntity, topic: beat.topic, negativeSummary };
+
+      if (await tryGeminiImage(enrichedPrompt, imgPath, ratio, refFramePath)) {
         verifiedOk = await verifyBrollImageMatchesSubject(imgPath, verifyCtx);
-        if (!verifiedOk) { try { fs.rmSync(imgPath, { force: true }); } catch (_) {} }
+        if (verifiedOk) beat._resolvedSourceType = 'ai_generated';
+        else { try { fs.rmSync(imgPath, { force: true }); } catch (_) {} }
+      }
+      if (!verifiedOk && safeSearch) {
+        if (await tryWikimediaCommonsPhoto(safeSearch, imgPath)) {
+          verifiedOk = await verifyBrollImageMatchesSubject(imgPath, verifyCtx);
+          if (verifiedOk) beat._resolvedSourceType = 'wikimedia_stock';
+          else { try { fs.rmSync(imgPath, { force: true }); } catch (_) {} }
+        }
+      }
+      if (!verifiedOk) {
+        if (await tryPollinationsImage(enrichedPrompt, imgPath, overW, overH)) {
+          verifiedOk = await verifyBrollImageMatchesSubject(imgPath, verifyCtx);
+          if (verifiedOk) beat._resolvedSourceType = 'ai_generated';
+          else { try { fs.rmSync(imgPath, { force: true }); } catch (_) {} }
+        }
       }
     }
-    if (!verifiedOk) {
-      if (await tryPollinationsImage(enrichedPrompt, imgPath, overW, overH)) {
-        verifiedOk = await verifyBrollImageMatchesSubject(imgPath, verifyCtx);
-        if (!verifiedOk) { try { fs.rmSync(imgPath, { force: true }); } catch (_) {} }
-      }
-    }
+
     const isRealSourceVideo = sourceVideoPath && fs.existsSync(sourceVideoPath) && !/\.(png|jpe?g|webp)$/i.test(sourceVideoPath);
     if (!verifiedOk && isRealSourceVideo) {
       // Authentic 2nd-Camera (B-Cam) MOVING close-up cut directly from user's real footage!
@@ -380,6 +389,7 @@ async function buildBrollClipSegment({
           outClipPath
         ], workDir, 45000);
         if (fs.existsSync(outClipPath) && fs.statSync(outClipPath).size > 4000) {
+          beat._resolvedSourceType = 'source_bcam';
           return outClipPath;
         }
       } catch (_) {}
@@ -387,6 +397,7 @@ async function buildBrollClipSegment({
     if (!verifiedOk) {
       // Authentic high-res close-up crop from source frame if video clip extraction failed or source is photo
       await extractSourceCloseUpImage(sourceVideoPath, beat.startSec, imgPath, overW, overH);
+      beat._resolvedSourceType = 'source_bcam';
     }
     chosenSource = imgPath;
     isVideoSrc = false;
