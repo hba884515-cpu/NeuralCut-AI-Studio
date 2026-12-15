@@ -1112,21 +1112,50 @@
       return;
     }
     const label = $('uploadProgressText');
-    label.textContent = `⏳ Đang tải lên ${file.name} (${formatBytes(file.size)})...`;
+    const banner = $('renderBanner');
+    const bar = $('renderProgressBar');
+    const statusTxt = $('renderStatusText');
+    const pctLbl = $('renderPercentLabel');
+    const isInEditor = state.view === 'editor';
+
+    if (label) label.textContent = `📤 Đang tải lên 0%: ${file.name} (${formatBytes(file.size)})...`;
+    if (isInEditor && banner) {
+      banner.classList.add('active');
+      if (bar) bar.style.width = '4%';
+      if (statusTxt) statusTxt.textContent = `📤 Đang tải video lên máy chủ: ${file.name} (${formatBytes(file.size)})...`;
+      if (pctLbl) pctLbl.textContent = '0%';
+    }
+    if ($('stageFileLabel')) $('stageFileLabel').textContent = `Đang tải lên 0%...`;
+
     try {
-      const res = await fetch('/api/upload', {
-        method: 'POST',
-        credentials: 'same-origin',
-        headers: { 'X-Filename': encodeURIComponent(file.name) },
-        body: file
+      const data = await uploadFileWithProgress(file, ({ pct, etaSec }) => {
+        const etaTxt = etaSec ? ` • Còn ~${formatEtaLabel(etaSec)}` : '';
+        if (label) label.textContent = `📤 Đang tải lên ${pct}%${etaTxt}: ${file.name} (${formatBytes(file.size)})...`;
+        if (isInEditor && banner) {
+          if (bar) bar.style.width = `${pct}%`;
+          if (statusTxt) statusTxt.textContent = `📤 Đang tải lên ${file.name} (${formatBytes(file.size)})${etaTxt}`;
+          if (pctLbl) pctLbl.textContent = `${pct}%`;
+        }
+        if ($('stageFileLabel')) $('stageFileLabel').textContent = `Đang tải lên ${pct}%...`;
       });
-      const data = await res.json();
-      if (!res.ok || !data.ok) throw new Error(data.error || 'Upload thất bại');
-      label.textContent = `✅ Đã tải lên thành công: ${data.file.name}`;
+
+      if (label) label.textContent = `✅ Đã tải lên thành công: ${data.file.name}`;
+      if (isInEditor && banner) {
+        if (bar) bar.style.width = '100%';
+        if (statusTxt) statusTxt.textContent = `✅ Đã tải lên xong: ${data.file.name} — Đã nạp vào Trình chỉnh sửa!`;
+        if (pctLbl) pctLbl.textContent = '100%';
+      }
       await refreshStudioData();
       await selectInputMedia(data.file.name);
+      if ($('fileInput')) $('fileInput').value = '';
+      if ($('editorQuickFileInput')) $('editorQuickFileInput').value = '';
     } catch (err) {
-      label.textContent = `❌ Lỗi: ${err.message}`;
+      if (label) label.textContent = `❌ Lỗi: ${err.message}`;
+      if (isInEditor && statusTxt) {
+        statusTxt.textContent = `❌ Lỗi tải lên: ${err.message}`;
+        if (pctLbl) pctLbl.textContent = 'Lỗi';
+      }
+      if ($('stageFileLabel')) $('stageFileLabel').textContent = state.selectedInput || 'Chưa chọn nguồn';
       showToast(`Upload thất bại: ${err.message}`);
     }
   }
@@ -1835,12 +1864,26 @@
       .join('');
 
     grid.querySelectorAll('[data-apply-template]').forEach((btn) => {
-      btn.addEventListener('click', () => {
+      btn.addEventListener('click', async () => {
         const tpl = getActiveTemplates().find((x) => x.id === btn.dataset.applyTemplate);
         if (!tpl) return;
         applyTemplatePreset(tpl);
         showToast(`Đã nạp mẫu "${tpl.title}" vào Trình chỉnh sửa`);
         navigateTo('editor', true);
+        if (!state.selectedInput) {
+          if (state.uploads.length > 0) {
+            await selectInputMedia(state.uploads[0].name, true);
+          } else {
+            try {
+              const imp = await api('/api/import-sample', {
+                method: 'POST',
+                body: JSON.stringify({ sampleName: 'demo_ai_studio_6s.mp4' })
+              });
+              await refreshStudioData();
+              if (imp?.file?.name) await selectInputMedia(imp.file.name, true);
+            } catch (_) {}
+          }
+        }
       });
     });
 
@@ -2263,11 +2306,22 @@
       updateLiveSubtitleAtTime(vid.currentTime);
       updatePlayheadPosition(vid.currentTime, vid.duration || 1);
     });
+    vid.addEventListener('error', () => {
+      if (!vid.getAttribute('src')) return;
+      const errCode = vid.error ? vid.error.code : 'unknown';
+      showToast(`Không phát được video (Mã ${errCode}). Hãy thử tải lại tệp MP4 H.264 hoặc nhấn Tự Động Edit Video!`);
+    });
 
     $('btnStagePlayPause').addEventListener('click', () => {
       if (vid.style.display === 'none') return;
-      if (vid.paused) vid.play();
-      else vid.pause();
+      if (vid.paused) {
+        const p = vid.play();
+        if (p && typeof p.catch === 'function') {
+          p.catch((err) => showToast(`Không phát được video: ${err.message}`));
+        }
+      } else {
+        vid.pause();
+      }
     });
     $('btnStageJumpStart').addEventListener('click', () => {
       if (vid.style.display === 'none') return;
@@ -4029,36 +4083,83 @@
     syncEditorControlsFromState();
   }
 
-  function uploadFileWithProgress(file, onProg) {
+  function uploadChunkXhr(url, blob, headers, onByteProgress) {
     return new Promise((resolve, reject) => {
       const xhr = new XMLHttpRequest();
-      const started = Date.now();
-      xhr.open('POST', '/api/upload', true);
+      xhr.open('POST', url, true);
       xhr.withCredentials = true;
-      xhr.setRequestHeader('X-Filename', encodeURIComponent(file.name));
-
+      xhr.timeout = 90000;
+      Object.entries(headers || {}).forEach(([k, v]) => xhr.setRequestHeader(k, v));
       xhr.upload.onprogress = (e) => {
-        if (!e.lengthComputable || !onProg) return;
-        const pct = Math.min(99, Math.round((e.loaded / Math.max(1, e.total)) * 100));
-        const elapsed = (Date.now() - started) / 1000;
-        const etaSec = elapsed > 0.6 && e.loaded > 0 ? Math.max(1, Math.round((elapsed / e.loaded) * (e.total - e.loaded))) : null;
-        onProg({ pct, loaded: e.loaded, total: e.total, etaSec });
+        if (e.lengthComputable && onByteProgress) onByteProgress(e.loaded);
       };
-
       xhr.onload = () => {
         try {
           const data = JSON.parse(xhr.responseText || '{}');
-          if (xhr.status >= 200 && xhr.status < 300 && data.ok) {
-            resolve(data);
-          } else {
-            reject(new Error(data.error || `Upload lỗi (${xhr.status})`));
-          }
-        } catch (err) {
-          reject(new Error('Phản hồi upload không hợp lệ'));
+          if (xhr.status >= 200 && xhr.status < 300 && data.ok) resolve(data);
+          else reject(new Error(data.error || `Upload lỗi (HTTP ${xhr.status})`));
+        } catch {
+          reject(new Error(`Máy chủ phản hồi lỗi (HTTP ${xhr.status})`));
         }
       };
-      xhr.onerror = () => reject(new Error('Lỗi kết nối khi tải video lên'));
-      xhr.send(file);
+      xhr.ontimeout = () => reject(new Error('Upload mảnh dữ liệu bị quá thời gian (timeout)'));
+      xhr.onerror = () => reject(new Error('Mất kết nối khi tải video lên máy chủ'));
+      xhr.send(blob);
+    });
+  }
+
+  async function uploadFileWithProgress(file, onProg) {
+    const started = Date.now();
+    const CHUNK_THRESHOLD = 3 * 1024 * 1024; // >3MB uses chunked upload to avoid Render 100s proxy timeout
+    const CHUNK_SIZE = 1536 * 1024; // 1.5MB per chunk
+
+    if (file.size <= CHUNK_THRESHOLD) {
+      return uploadChunkXhr(
+        '/api/upload',
+        file,
+        { 'X-Filename': encodeURIComponent(file.name) },
+        (loaded) => {
+          if (!onProg) return;
+          const pct = Math.min(98, Math.round((loaded / Math.max(1, file.size)) * 100));
+          const elapsed = (Date.now() - started) / 1000;
+          const etaSec = elapsed > 0.6 && loaded > 0 ? Math.max(1, Math.round((elapsed / loaded) * (file.size - loaded))) : null;
+          onProg({ pct, loaded, total: file.size, etaSec });
+        }
+      );
+    }
+
+    const uploadId = `UP_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
+    const totalChunks = Math.ceil(file.size / CHUNK_SIZE);
+    let uploadedBase = 0;
+
+    for (let i = 0; i < totalChunks; i++) {
+      const start = i * CHUNK_SIZE;
+      const end = Math.min(file.size, start + CHUNK_SIZE);
+      const chunk = file.slice(start, end);
+
+      await uploadChunkXhr(
+        '/api/upload/chunk',
+        chunk,
+        {
+          'X-Upload-Id': uploadId,
+          'X-Chunk-Index': String(i)
+        },
+        (chunkLoaded) => {
+          if (!onProg) return;
+          const totalLoaded = Math.min(file.size, uploadedBase + chunkLoaded);
+          const pct = Math.min(96, Math.round((totalLoaded / Math.max(1, file.size)) * 100));
+          const elapsed = (Date.now() - started) / 1000;
+          const etaSec = elapsed > 0.8 && totalLoaded > 0 ? Math.max(1, Math.round((elapsed / totalLoaded) * (file.size - totalLoaded))) : null;
+          onProg({ pct, loaded: totalLoaded, total: file.size, etaSec });
+        }
+      );
+      uploadedBase = end;
+    }
+
+    if (onProg) onProg({ pct: 98, loaded: file.size, total: file.size, etaSec: 2 });
+    return api('/api/upload/complete', {
+      method: 'POST',
+      body: JSON.stringify({ uploadId, totalChunks, fileName: file.name })
     });
   }
 

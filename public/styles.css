@@ -1418,6 +1418,7 @@ body:not(.auth-locked) .auth-gate {
   font-weight: 800;
   text-align: center;
   pointer-events: none;
+  z-index: 4;
 }
 
 .preview-overlay-wm {
@@ -1429,22 +1430,24 @@ body:not(.auth-locked) .auth-gate {
   color: rgba(255, 255, 255, 0.72);
   text-shadow: 0 1px 4px rgba(0, 0, 0, 0.9);
   pointer-events: none;
+  z-index: 4;
 }
 
 .preview-overlay-sub {
   position: absolute;
-  bottom: 18px;
+  bottom: 54px;
   left: 50%;
   transform: translateX(-50%);
   max-width: 90%;
-  padding: 7px 14px;
+  padding: 6px 13px;
   border-radius: 8px;
-  background: rgba(0, 0, 0, 0.74);
+  background: rgba(0, 0, 0, 0.72);
   color: #fff;
-  font-size: 14px;
+  font-size: 13.5px;
   font-weight: 700;
   text-align: center;
   pointer-events: none;
+  z-index: 4;
 }
 
 .preview-overlay-sub.pos-top {

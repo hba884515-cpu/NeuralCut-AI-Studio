@@ -81,27 +81,31 @@ function readJsonBody(req, limitBytes = 2 * 1024 * 1024) {
 function streamUploadToFile(req, destPath, maxBytes = 500 * 1024 * 1024) {
   return new Promise((resolve, reject) => {
     let written = 0;
+    let settled = false;
     const out = fs.createWriteStream(destPath);
+    const fail = (err) => {
+      if (settled) return;
+      settled = true;
+      try { out.destroy(); } catch (_) {}
+      try { fs.rmSync(destPath, { force: true }); } catch (_) {}
+      reject(err);
+    };
     req.on('data', chunk => {
       written += chunk.length;
       if (written > maxBytes) {
-        out.destroy();
-        fs.rmSync(destPath, { force: true });
-        req.destroy();
-        return reject(new Error('File vượt quá giới hạn 500MB'));
+        try { req.destroy(); } catch (_) {}
+        fail(new Error('File vượt quá giới hạn 500MB'));
       }
     });
+    req.on('aborted', () => fail(new Error('Kết nối tải lên bị ngắt giữa chừng — vui lòng thử lại')));
+    req.on('error', fail);
+    out.on('error', fail);
+    out.on('finish', () => {
+      if (settled) return;
+      settled = true;
+      resolve(written);
+    });
     req.pipe(out);
-    out.on('finish', () => resolve(written));
-    out.on('error', err => {
-      fs.rmSync(destPath, { force: true });
-      reject(err);
-    });
-    req.on('error', err => {
-      out.destroy();
-      fs.rmSync(destPath, { force: true });
-      reject(err);
-    });
   });
 }
 
@@ -114,7 +118,8 @@ function serveMediaWithRange(req, res, filePath, contentType, downloadName = nul
   const total = stat.size;
   const headers = {
     'Content-Type': contentType,
-    'Accept-Ranges': 'bytes'
+    'Accept-Ranges': 'bytes',
+    'Cache-Control': 'no-cache'
   };
   if (downloadName) {
     headers['Content-Disposition'] = `attachment; filename="${downloadName}"`;
@@ -123,9 +128,9 @@ function serveMediaWithRange(req, res, filePath, contentType, downloadName = nul
   const range = req.headers.range;
   if (range && range.startsWith('bytes=')) {
     const [startStr, endStr] = range.replace(/bytes=/, '').split('-');
-    const start = parseInt(startStr, 10) || 0;
-    const end = endStr ? Math.min(total - 1, parseInt(endStr, 10)) : total - 1;
-    if (start >= total || start > end) {
+    let start = startStr === '' ? Math.max(0, total - (parseInt(endStr, 10) || 0)) : parseInt(startStr, 10);
+    let end = startStr === '' ? total - 1 : (endStr ? Math.min(total - 1, parseInt(endStr, 10)) : total - 1);
+    if (!Number.isFinite(start) || !Number.isFinite(end) || start < 0 || start >= total || start > end) {
       res.writeHead(416, { 'Content-Range': `bytes */${total}` });
       return res.end();
     }
@@ -134,12 +139,20 @@ function serveMediaWithRange(req, res, filePath, contentType, downloadName = nul
       'Content-Range': `bytes ${start}-${end}/${total}`,
       'Content-Length': (end - start) + 1
     });
-    fs.createReadStream(filePath, { start, end }).pipe(res);
+    if (req.method === 'HEAD') return res.end();
+    const rs = fs.createReadStream(filePath, { start, end });
+    res.on('close', () => { try { rs.destroy(); } catch (_) {} });
+    rs.on('error', () => { try { res.end(); } catch (_) {} });
+    rs.pipe(res);
     return;
   }
 
   res.writeHead(200, { ...headers, 'Content-Length': total });
-  fs.createReadStream(filePath).pipe(res);
+  if (req.method === 'HEAD') return res.end();
+  const rs = fs.createReadStream(filePath);
+  res.on('close', () => { try { rs.destroy(); } catch (_) {} });
+  rs.on('error', () => { try { res.end(); } catch (_) {} });
+  rs.pipe(res);
 }
 
 function listFilesMeta(dir, extsRegex, urlPrefix) {
@@ -346,23 +359,149 @@ const server = http.createServer(async (req, res) => {
     }
   }
 
+  async function finalizeUploadedMedia(destPath, safeName) {
+    const isImg = /\.(png|jpe?g|webp)$/i.test(safeName);
+    if (isImg) {
+      return {
+        finalName: safeName,
+        mediaType: 'image',
+        probe: {
+          fileName: safeName,
+          mediaType: 'image',
+          sizeBytes: fs.statSync(destPath).size,
+          durationSec: 6,
+          width: 1080,
+          height: 1920,
+          fps: 30,
+          hasAudio: false
+        }
+      };
+    }
+
+    let probe = await probeVideo(destPath);
+    let finalName = safeName;
+    let finalPath = destPath;
+    const ext = path.extname(safeName).toLowerCase();
+    const needsWebTranscode =
+      ext === '.mov' ||
+      ext === '.mkv' ||
+      (probe.videoCodec && !['h264', 'vp8', 'vp9'].includes(String(probe.videoCodec).toLowerCase()));
+
+    if (needsWebTranscode) {
+      const mp4Name = `${path.parse(safeName).name}_web.mp4`;
+      const mp4Path = path.join(UPLOADS_DIR, mp4Name);
+      const { execFile } = require('child_process');
+      try {
+        await new Promise((resolve, reject) => {
+          execFile(
+            ffmpegPath,
+            [
+              '-y', '-hide_banner', '-loglevel', 'error',
+              '-i', destPath,
+              '-c:v', 'libx264', '-preset', 'ultrafast', '-crf', '22', '-pix_fmt', 'yuv420p',
+              '-c:a', 'aac', '-b:a', '128k',
+              '-movflags', '+faststart',
+              mp4Path
+            ],
+            { timeout: 120000 },
+            (err, _so, se) => (err ? reject(new Error(se || err.message)) : resolve())
+          );
+        });
+        if (fs.existsSync(mp4Path) && fs.statSync(mp4Path).size > 2000) {
+          try { fs.rmSync(destPath, { force: true }); } catch (_) {}
+          finalName = mp4Name;
+          finalPath = mp4Path;
+          probe = await probeVideo(finalPath);
+        }
+      } catch (_) {
+        // Keep original upload if fast transcode fails
+      }
+    }
+
+    return {
+      finalName,
+      mediaType: 'video',
+      probe: { ...probe, mediaType: 'video' }
+    };
+  }
+
+  if (pathname === '/api/upload/chunk' && req.method === 'POST') {
+    try {
+      const uploadId = sanitizeFileName(req.headers['x-upload-id'] || reqUrl.searchParams.get('uploadId') || '', '');
+      const chunkIdx = Number(req.headers['x-chunk-index'] ?? reqUrl.searchParams.get('chunkIndex'));
+      if (!uploadId || !Number.isInteger(chunkIdx) || chunkIdx < 0) {
+        return sendJson(res, 400, { ok: false, error: 'Thiếu mã phiên upload hoặc số thứ tự mảnh.' });
+      }
+      const chunkDir = path.join(WORK_DIR, 'up_chunks', uploadId);
+      if (!fs.existsSync(chunkDir)) fs.mkdirSync(chunkDir, { recursive: true });
+      const chunkPath = path.join(chunkDir, `part_${String(chunkIdx).padStart(5, '0')}`);
+      const bytes = await streamUploadToFile(req, chunkPath, 16 * 1024 * 1024);
+      return sendJson(res, 200, { ok: true, uploadId, chunkIdx, bytes });
+    } catch (err) {
+      return sendJson(res, 400, { ok: false, error: err.message });
+    }
+  }
+
+  if (pathname === '/api/upload/complete' && req.method === 'POST') {
+    try {
+      const body = await readJsonBody(req);
+      const uploadId = sanitizeFileName(body.uploadId || '', '');
+      const totalChunks = Number(body.totalChunks);
+      const rawName = String(body.fileName || `media_${Date.now()}.mp4`);
+      const chunkDir = path.join(WORK_DIR, 'up_chunks', uploadId);
+      if (!uploadId || !Number.isInteger(totalChunks) || totalChunks < 1 || !fs.existsSync(chunkDir)) {
+        return sendJson(res, 400, { ok: false, error: 'Phiên ghép tệp không hợp lệ.' });
+      }
+      const safeName = `${Date.now()}_${sanitizeFileName(rawName, '.mp4')}`;
+      const destPath = path.join(UPLOADS_DIR, safeName);
+      const ws = fs.createWriteStream(destPath);
+      try {
+        for (let i = 0; i < totalChunks; i++) {
+          const partPath = path.join(chunkDir, `part_${String(i).padStart(5, '0')}`);
+          if (!fs.existsSync(partPath)) {
+            throw new Error(`Thiếu mảnh dữ liệu #${i + 1}`);
+          }
+          await new Promise((resolve, reject) => {
+            const rs = fs.createReadStream(partPath);
+            rs.on('error', reject);
+            rs.on('end', resolve);
+            rs.pipe(ws, { end: false });
+          });
+        }
+        await new Promise((resolve) => ws.end(resolve));
+      } finally {
+        try { fs.rmSync(chunkDir, { recursive: true, force: true }); } catch (_) {}
+      }
+
+      const finalized = await finalizeUploadedMedia(destPath, safeName);
+      return sendJson(res, 200, {
+        ok: true,
+        file: {
+          name: finalized.finalName,
+          mediaType: finalized.mediaType,
+          url: `/uploads/${encodeURIComponent(finalized.finalName)}`,
+          probe: finalized.probe
+        }
+      });
+    } catch (err) {
+      return sendJson(res, 400, { ok: false, error: err.message });
+    }
+  }
+
   if (pathname === '/api/upload' && req.method === 'POST') {
     try {
       const rawName = decodeURIComponent(req.headers['x-filename'] || reqUrl.searchParams.get('filename') || `media_${Date.now()}.mp4`);
       const safeName = `${Date.now()}_${sanitizeFileName(rawName, '.mp4')}`;
       const destPath = path.join(UPLOADS_DIR, safeName);
       await streamUploadToFile(req, destPath);
-      const isImg = /\.(png|jpe?g|webp)$/i.test(safeName);
-      const probe = isImg
-        ? { fileName: safeName, mediaType: 'image', sizeBytes: fs.statSync(destPath).size, durationSec: 6, width: 1080, height: 1920, fps: 30, hasAudio: false }
-        : { ...(await probeVideo(destPath)), mediaType: 'video' };
+      const finalized = await finalizeUploadedMedia(destPath, safeName);
       return sendJson(res, 200, {
         ok: true,
         file: {
-          name: safeName,
-          mediaType: isImg ? 'image' : 'video',
-          url: `/uploads/${encodeURIComponent(safeName)}`,
-          probe
+          name: finalized.finalName,
+          mediaType: finalized.mediaType,
+          url: `/uploads/${encodeURIComponent(finalized.finalName)}`,
+          probe: finalized.probe
         }
       });
     } catch (err) {
@@ -381,17 +520,31 @@ const server = http.createServer(async (req, res) => {
         fs.copyFileSync(srcPath, destPath);
       } else if (safeSample === 'demo_ai_studio_6s.mp4') {
         const { execFile } = require('child_process');
-        await new Promise((resolve, reject) => {
-          execFile(
-            ffmpegPath,
-            [
+        const demoPhoto = path.join(PUBLIC_DIR, 'assets', 'tpl_culinary_warm.jpg');
+        const hasPhoto = fs.existsSync(demoPhoto);
+        const ffArgs = hasPhoto
+          ? [
+              '-y',
+              '-loop', '1', '-framerate', '24', '-i', demoPhoto,
+              '-f', 'lavfi', '-i', 'aevalsrc=0.04*sin(2*PI*196*t)+0.03*sin(2*PI*293.66*t):s=44100:d=6',
+              '-t', '6',
+              '-vf', "scale=864:1536:force_original_aspect_ratio=increase:flags=fast_bilinear,crop=864:1536,crop=720:1280:'(iw-ow)/2+30*sin(t/2)':'(ih-oh)/2+20*cos(t/2)',setsar=1,format=yuv420p",
+              '-c:v', 'libx264', '-preset', 'ultrafast', '-pix_fmt', 'yuv420p',
+              '-c:a', 'aac', '-b:a', '96k', '-movflags', '+faststart', '-shortest',
+              destPath
+            ]
+          : [
               '-y',
               '-f', 'lavfi', '-i', 'testsrc2=size=720x1280:rate=25:duration=6',
               '-f', 'lavfi', '-i', 'sine=frequency=440:sample_rate=44100:duration=6',
               '-c:v', 'libx264', '-preset', 'ultrafast', '-pix_fmt', 'yuv420p',
-              '-c:a', 'aac', '-b:a', '96k', '-shortest',
+              '-c:a', 'aac', '-b:a', '96k', '-movflags', '+faststart', '-shortest',
               destPath
-            ],
+            ];
+        await new Promise((resolve, reject) => {
+          execFile(
+            ffmpegPath,
+            ffArgs,
             { timeout: 30000 },
             (err, _so, se) => (err ? reject(new Error(se || err.message)) : resolve())
           );
@@ -1030,20 +1183,30 @@ const server = http.createServer(async (req, res) => {
     return sendJson(res, 200, { ok: true });
   }
 
-  if (pathname.startsWith('/uploads/') && req.method === 'GET') {
+  if (pathname.startsWith('/uploads/') && (req.method === 'GET' || req.method === 'HEAD')) {
     const file = path.basename(decodeURIComponent(pathname.replace('/uploads/', '')));
     const ext = path.extname(file).toLowerCase();
-    const mime = ext === '.png' ? 'image/png' : (ext === '.webp' ? 'image/webp' : ((ext === '.jpg' || ext === '.jpeg') ? 'image/jpeg' : 'video/mp4'));
+    const mime = ext === '.png'
+      ? 'image/png'
+      : ext === '.webp'
+        ? 'image/webp'
+        : (ext === '.jpg' || ext === '.jpeg')
+          ? 'image/jpeg'
+          : ext === '.webm'
+            ? 'video/webm'
+            : ext === '.mov'
+              ? 'video/quicktime'
+              : 'video/mp4';
     return serveMediaWithRange(req, res, path.join(UPLOADS_DIR, file), mime);
   }
 
-  if (pathname.startsWith('/outputs/') && req.method === 'GET') {
+  if (pathname.startsWith('/outputs/') && (req.method === 'GET' || req.method === 'HEAD')) {
     const file = path.basename(decodeURIComponent(pathname.replace('/outputs/', '')));
     const dl = reqUrl.searchParams.get('download') === '1' ? file : null;
     return serveMediaWithRange(req, res, path.join(OUTPUTS_DIR, file), 'video/mp4', dl);
   }
 
-  if (pathname.startsWith('/bgm/') && req.method === 'GET') {
+  if (pathname.startsWith('/bgm/') && (req.method === 'GET' || req.method === 'HEAD')) {
     const file = path.basename(decodeURIComponent(pathname.replace('/bgm/', '')));
     return serveMediaWithRange(req, res, path.join(BGM_DIR, file), 'audio/mpeg');
   }
@@ -1051,6 +1214,10 @@ const server = http.createServer(async (req, res) => {
   res.writeHead(404);
   res.end('Not found');
 });
+
+server.requestTimeout = 10 * 60 * 1000;
+server.headersTimeout = 65 * 1000;
+server.keepAliveTimeout = 60 * 1000;
 
 const HOST = process.env.HOST || '0.0.0.0';
 server.listen(PORT, HOST, () => {
