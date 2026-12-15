@@ -1,6 +1,7 @@
 const http = require('http');
 const fs = require('fs');
 const path = require('path');
+const zlib = require('zlib');
 const { URL } = require('url');
 
 const { saveGeminiApiKey, getKeyStatus } = require('./envStore');
@@ -10,6 +11,7 @@ const { ensureBuiltInBgms, synthesizeVietnameseVoiceover, measureAndPlanWithBrai
 const { ensureBuiltInSfx } = require('./sfxEngine');
 const { runAutoEditJob } = require('./videoRenderer');
 const { runOutputQC } = require('./qcInspector');
+const { assembleMultiClipStory } = require('./storyDirector');
 const { TREND_SOURCES, loadTemplateStore, scanAndGrowTemplates, addTemplateFromReferenceDna } = require('./templateScanner');
 const { COOKIE_NAME, SESSION_TTL_MS, getSessionFromRequest, loginUser, registerUser, logoutSession } = require('./authStore');
 
@@ -734,6 +736,159 @@ const server = http.createServer(async (req, res) => {
     }
   }
 
+  if (pathname === '/api/brain/story-assemble' && req.method === 'POST') {
+    try {
+      const body = await readJsonBody(req);
+      const rawNames = Array.isArray(body.clipNames) ? body.clipNames : [];
+      const clipPaths = rawNames
+        .map((n) => path.join(UPLOADS_DIR, path.basename(String(n || ''))))
+        .filter((p) => p && fs.existsSync(p));
+      if (clipPaths.length < 2) {
+        return sendJson(res, 400, { ok: false, error: 'Vui lòng chọn ít nhất 2 clip trong Kho Media để AI Story Director ghép câu chuyện.' });
+      }
+      const tempDir = path.join(WORK_DIR, `STORY_DIR_${Date.now()}`);
+      try {
+        const result = await assembleMultiClipStory({
+          clipPaths,
+          workDir: tempDir,
+          uploadsDir: UPLOADS_DIR,
+          videoTitle: String(body.videoTitle || '').trim(),
+          videoGoal: String(body.videoGoal || 'auto').trim(),
+          ratio: String(body.ratio || 'auto').trim()
+        });
+        return sendJson(res, 200, {
+          ok: true,
+          masterFileName: result.masterFileName,
+          masterUrl: `/uploads/${encodeURIComponent(result.masterFileName)}`,
+          masterProbe: result.masterProbe,
+          storyPlan: result.storyPlan
+        });
+      } finally {
+        try { fs.rmSync(tempDir, { recursive: true, force: true }); } catch (_) {}
+      }
+    } catch (err) {
+      return sendJson(res, 400, { ok: false, error: err.message });
+    }
+  }
+
+  if (pathname === '/api/export-source' && req.method === 'GET') {
+    try {
+      const crcTable = (() => {
+        const t = new Uint32Array(256);
+        for (let n = 0; n < 256; n++) {
+          let c = n;
+          for (let k = 0; k < 8; k++) c = (c & 1) ? (0xedb88320 ^ (c >>> 1)) : (c >>> 1);
+          t[n] = c >>> 0;
+        }
+        return t;
+      })();
+      const crc32 = (buf) => {
+        let c = 0xffffffff;
+        for (let i = 0; i < buf.length; i++) c = crcTable[(c ^ buf[i]) & 0xff] ^ (c >>> 8);
+        return (c ^ 0xffffffff) >>> 0;
+      };
+
+      const BLOCKED_EXACT = new Set([
+        '.env', '.deploy_token', '.render_token', 'deploy_to_render.js',
+        '.DS_Store', 'sessions.json', 'users.json'
+      ]);
+      const BLOCKED_DIRS = new Set([
+        'node_modules', '.git', 'uploads', 'outputs', 'work', 'bgm', 'sfx', 'fonts'
+      ]);
+
+      const entries = [];
+      const walk = (dir, relBase = '') => {
+        for (const item of fs.readdirSync(dir)) {
+          if (BLOCKED_EXACT.has(item)) continue;
+          const full = path.join(dir, item);
+          const rel = relBase ? `${relBase}/${item}` : item;
+          const st = fs.statSync(full);
+          if (st.isDirectory()) {
+            if (BLOCKED_DIRS.has(item)) continue;
+            walk(full, rel);
+          } else if (st.isFile() && st.size <= 4 * 1024 * 1024 && !/\.(mp4|mov|webm|mp3|wav|log|zip)$/i.test(item)) {
+            entries.push({ name: `neuralcut-ai-studio/${rel}`, data: fs.readFileSync(full) });
+          }
+        }
+      };
+      walk(__dirname);
+      entries.push({
+        name: 'neuralcut-ai-studio/.env.example',
+        data: Buffer.from('GEMINI_API_KEY=your_gemini_api_key_here\nPORT=3950\n', 'utf8')
+      });
+
+      const localParts = [];
+      const cdParts = [];
+      let offset = 0;
+      for (const entry of entries) {
+        const fname = Buffer.from(entry.name, 'utf8');
+        const crc = crc32(entry.data);
+        const compressed = zlib.deflateRawSync(entry.data);
+
+        const lh = Buffer.alloc(30 + fname.length);
+        lh.writeUInt32LE(0x04034b50, 0);
+        lh.writeUInt16LE(20, 4);
+        lh.writeUInt16LE(0x0800, 6);
+        lh.writeUInt16LE(8, 8);
+        lh.writeUInt16LE(0, 10);
+        lh.writeUInt16LE(0x5421, 12);
+        lh.writeUInt32LE(crc, 14);
+        lh.writeUInt32LE(compressed.length, 18);
+        lh.writeUInt32LE(entry.data.length, 22);
+        lh.writeUInt16LE(fname.length, 26);
+        lh.writeUInt16LE(0, 28);
+        fname.copy(lh, 30);
+
+        localParts.push(lh, compressed);
+
+        const cd = Buffer.alloc(46 + fname.length);
+        cd.writeUInt32LE(0x02014b50, 0);
+        cd.writeUInt16LE(20, 4);
+        cd.writeUInt16LE(20, 6);
+        cd.writeUInt16LE(0x0800, 8);
+        cd.writeUInt16LE(8, 10);
+        cd.writeUInt16LE(0, 12);
+        cd.writeUInt16LE(0x5421, 14);
+        cd.writeUInt32LE(crc, 16);
+        cd.writeUInt32LE(compressed.length, 20);
+        cd.writeUInt32LE(entry.data.length, 24);
+        cd.writeUInt16LE(fname.length, 28);
+        cd.writeUInt16LE(0, 30);
+        cd.writeUInt16LE(0, 32);
+        cd.writeUInt16LE(0, 34);
+        cd.writeUInt16LE(0, 36);
+        cd.writeUInt32LE(0, 38);
+        cd.writeUInt32LE(offset, 42);
+        fname.copy(cd, 46);
+
+        cdParts.push(cd);
+        offset += lh.length + compressed.length;
+      }
+
+      const cdBuf = Buffer.concat(cdParts);
+      const eocd = Buffer.alloc(22);
+      eocd.writeUInt32LE(0x06054b50, 0);
+      eocd.writeUInt16LE(0, 4);
+      eocd.writeUInt16LE(0, 6);
+      eocd.writeUInt16LE(entries.length, 8);
+      eocd.writeUInt16LE(entries.length, 10);
+      eocd.writeUInt32LE(cdBuf.length, 12);
+      eocd.writeUInt32LE(offset, 16);
+      eocd.writeUInt16LE(0, 20);
+
+      const zipBuf = Buffer.concat([...localParts, cdBuf, eocd]);
+      res.writeHead(200, {
+        'Content-Type': 'application/zip',
+        'Content-Disposition': 'attachment; filename="neuralcut-ai-studio-source.zip"',
+        'Content-Length': zipBuf.length,
+        'Cache-Control': 'no-store'
+      });
+      return res.end(zipBuf);
+    } catch (err) {
+      return sendJson(res, 500, { ok: false, error: err.message });
+    }
+  }
+
   if (pathname === '/api/templates/scan' && req.method === 'POST') {
     try {
       const body = await readJsonBody(req);
@@ -1005,6 +1160,8 @@ const server = http.createServer(async (req, res) => {
           enableSfx: body.enableSfx !== false,
           enableLogoEndCard: body.enableLogoEndCard !== undefined ? Boolean(body.enableLogoEndCard) : Boolean(plan.logoEndCard),
           userBrollPaths,
+          subjectTrack: Array.isArray(plan.subjectFocusTrack) ? plan.subjectFocusTrack : [],
+          productRefFramePath: plan.productRefFramePath || '',
           brollPolicy: reqBrollPolicy,
           sfxDir: SFX_DIR
         }, (msg, meta) => {
@@ -1012,13 +1169,24 @@ const server = http.createServer(async (req, res) => {
           pushLog(msg, ph, meta);
         });
 
-        pushLog('🔍 Đang chạy QC tự động kiểm tra khung đen, âm thanh & tỷ lệ đầu ra...', 'effects', { pct: 98 });
+        pushLog('🔍 Đang chạy QC 11 tiêu chí (Kỹ thuật + 8 tiêu chí Thẩm Mỹ Editor)...', 'effects', { pct: 98 });
         const qcReport = await runOutputQC({
           outputPath,
           expectedRatio: finalRatio,
           expectedAudio: Boolean(resData.origProbe?.hasAudio || voiceoverPath || bgmPath),
           brollCount: resData.brollCount || 0,
-          subtitleCount: Array.isArray(resData.segments) ? resData.segments.length : 0
+          subtitleCount: Array.isArray(resData.segments) ? resData.segments.length : 0,
+          segments: resData.segments || [],
+          storyboard: plan.storyboard || null,
+          brollSources: resData.brollSources || [],
+          subjectTrack: resData.subjectTrack || plan.subjectFocusTrack || [],
+          hasSpeech: Boolean(plan.hasSpeech),
+          usedBgm: Boolean(resData.usedBgm || bgmPath),
+          bgmVolume: shouldAddVoiceover || plan.hasSpeech ? 0.09 : 0.16,
+          voiceVolume: 1.15,
+          transitionStyle: plan.transitionStyle || 'fade',
+          endingAudioFadeOut: resData.endingAudioFadeOut !== false,
+          brollPolicy: reqBrollPolicy
         });
         pushLog(qcReport.summary, 'done');
 

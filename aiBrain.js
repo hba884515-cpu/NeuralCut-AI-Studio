@@ -3,7 +3,29 @@ const path = require('path');
 const { execFile } = require('child_process');
 const { GoogleGenAI } = require('@google/genai');
 const { getGeminiApiKey } = require('./envStore');
-const { ffmpegPath, probeVideo, detectKeepSegments, detectSceneBoundaries, extractAudioMp3 } = require('./mediaProbe');
+const {
+  ffmpegPath,
+  probeVideo,
+  detectKeepSegments,
+  detectSceneBoundaries,
+  extractDenseCandidateFrames,
+  extractRefinementFrames,
+  extractAudioMp3
+} = require('./mediaProbe');
+
+const FLASH_LITE_MODEL = 'gemini-3.5-flash-lite';
+const FLASH_PLANNER_MODEL = 'gemini-3.5-flash';
+let _flashDownUntil = 0;
+
+function isFlashPlannerBlocked() {
+  return Date.now() < _flashDownUntil;
+}
+function markFlashPlannerDown() {
+  _flashDownUntil = Date.now() + 15 * 60 * 1000;
+}
+function getStage2Models() {
+  return isFlashPlannerBlocked() ? [FLASH_LITE_MODEL] : [FLASH_PLANNER_MODEL, FLASH_LITE_MODEL];
+}
 
 function runExec(bin, args, timeoutMs = 120000, cwd = undefined) {
   return new Promise((resolve, reject) => {
@@ -234,7 +256,66 @@ async function synthesizeVietnameseVoiceover(text, outMp3Path, workDir) {
   };
 }
 
-function normalizeStoryboardBeats(rawBeats, rawCallouts, probe, directorMode, detectedSubject, isImage, needsBroll = true, rawPunches = null) {
+function normalizeSubjectFocusTrack(rawTrack, dur, detectedSubject = '') {
+  const safeDur = Math.max(2, Number(dur) || 10);
+  const clampCoord = (v, fallback) => {
+    const n = Number(v);
+    return Number.isFinite(n) ? +Math.max(0.14, Math.min(0.86, n)).toFixed(3) : fallback;
+  };
+  const valid = Array.isArray(rawTrack)
+    ? rawTrack
+        .map((t) => {
+          const st = Math.max(0, Math.min(safeDur - 0.3, Number(t.startSec) || 0));
+          const en = Math.min(safeDur, Math.max(st + 0.3, Number(t.endSec) || safeDur));
+          const targetType = ['face', 'person', 'product'].includes(String(t.targetType || '').toLowerCase())
+            ? String(t.targetType).toLowerCase()
+            : 'product';
+          return {
+            startSec: +st.toFixed(2),
+            endSec: +en.toFixed(2),
+            cx: clampCoord(t.cx, 0.5),
+            cy: clampCoord(t.cy, targetType === 'face' ? 0.38 : 0.48),
+            boxW: +Math.max(0.15, Math.min(0.95, Number(t.boxW) || 0.48)).toFixed(2),
+            boxH: +Math.max(0.15, Math.min(0.95, Number(t.boxH) || 0.56)).toFixed(2),
+            targetType,
+            label: String(t.label || detectedSubject || 'Chủ thể chính').trim().slice(0, 60)
+          };
+        })
+        .filter((t) => t.endSec > t.startSec)
+        .sort((a, b) => a.startSec - b.startSec)
+    : [];
+
+  if (valid.length > 0) return valid.slice(0, 14);
+  return [{
+    startSec: 0,
+    endSec: +safeDur.toFixed(2),
+    cx: 0.5,
+    cy: 0.44,
+    boxW: 0.52,
+    boxH: 0.62,
+    targetType: 'person',
+    label: String(detectedSubject || 'Chủ thể trung tâm').trim().slice(0, 60)
+  }];
+}
+
+function resolveFocusAtTime(subjectTrack, ts, fallback = { cx: 0.5, cy: 0.44 }) {
+  if (!Array.isArray(subjectTrack) || !subjectTrack.length) return fallback;
+  const hit = subjectTrack.find((t) => ts >= t.startSec && ts <= t.endSec);
+  if (hit) return { cx: hit.cx, cy: hit.cy, targetType: hit.targetType, label: hit.label };
+  let best = subjectTrack[0];
+  let bestDist = Infinity;
+  for (const t of subjectTrack) {
+    const mid = (t.startSec + t.endSec) * 0.5;
+    const d = Math.abs(ts - mid);
+    if (d < bestDist) {
+      bestDist = d;
+      best = t;
+    }
+  }
+  return { cx: best.cx, cy: best.cy, targetType: best.targetType, label: best.label };
+}
+
+function normalizeStoryboardBeats(rawBeats, rawCallouts, probe, directorMode, detectedSubject, isImage, needsBroll = true, rawPunches = null, subjectTrack = []) {
   const dur = Math.max(3.5, Number(probe?.durationSec) || 6);
   const mode = ['review_broll', 'pip_expert', 'montage_fast'].includes(directorMode)
     ? directorMode
@@ -246,6 +327,9 @@ function normalizeStoryboardBeats(rawBeats, rawCallouts, probe, directorMode, de
           const st = Math.max(1.2, Math.min(dur - 1.6, Number(b.startSec) || 0));
           const bDur = Math.max(1.5, Math.min(3.4, Number(b.durationSec) || 2.3));
           const safeDur = Math.min(bDur, Math.max(1.2, dur - st - 0.6));
+          const tracked = resolveFocusAtTime(subjectTrack, st + safeDur * 0.5);
+          const fCx = Number.isFinite(Number(b.focusCx)) ? +Math.max(0.15, Math.min(0.85, Number(b.focusCx))).toFixed(3) : tracked.cx;
+          const fCy = Number.isFinite(Number(b.focusCy)) ? +Math.max(0.15, Math.min(0.85, Number(b.focusCy))).toFixed(3) : tracked.cy;
           return {
             startSec: +st.toFixed(2),
             durationSec: +safeDur.toFixed(2),
@@ -258,6 +342,8 @@ function normalizeStoryboardBeats(rawBeats, rawCallouts, probe, directorMode, de
             layout: mode === 'pip_expert' ? 'pip_corner' : (b.layout === 'pip_corner' ? 'pip_corner' : 'fullscreen'),
             transitionIn: b.transitionIn || (mode === 'montage_fast' ? 'whip_pan' : 'zoom'),
             transitionOut: b.transitionOut || 'fade',
+            focusCx: fCx,
+            focusCy: fCy,
             userAssetIndex: typeof b.userAssetIndex === 'number' ? b.userAssetIndex : null
           };
         })
@@ -380,11 +466,14 @@ function normalizeStoryboardBeats(rawBeats, rawCallouts, probe, directorMode, de
         const rawEnd = Number(p.endSec) || st + 2.0;
         const en = Math.min(dur - 0.8, Math.max(st + 1.5, Math.min(st + 3.2, rawEnd)));
         const sc = Math.max(1.08, Math.min(1.14, Number(p.scale) || 1.11));
+        const tracked = resolveFocusAtTime(subjectTrack, (st + en) * 0.5);
         return {
           startSec: +st.toFixed(2),
           endSec: +en.toFixed(2),
           scale: +sc.toFixed(2),
           zoomType: 'smooth_push',
+          focusCx: Number.isFinite(Number(p.focusCx)) ? +Math.max(0.15, Math.min(0.85, Number(p.focusCx))).toFixed(3) : tracked.cx,
+          focusCy: Number.isFinite(Number(p.focusCy)) ? +Math.max(0.15, Math.min(0.85, Number(p.focusCy))).toFixed(3) : tracked.cy,
           reason: String(p.reason || 'Nhấn nhẹ khoảnh khắc đắt giá').trim()
         };
       })
@@ -406,11 +495,14 @@ function normalizeStoryboardBeats(rawBeats, rawCallouts, probe, directorMode, de
     const pEnd = +Math.min(dur - 1.0, pStart + 2.0).toFixed(2);
     const overlapsBroll = brollBeats.some((b) => pStart < b.startSec + b.durationSec + 0.35 && pEnd > b.startSec - 0.35);
     if (!overlapsBroll && pEnd - pStart >= 1.4) {
+      const tracked = resolveFocusAtTime(subjectTrack, (pStart + pEnd) * 0.5);
       punchInBeats.push({
         startSec: pStart,
         endSec: pEnd,
         scale: 1.11,
         zoomType: 'smooth_push',
+        focusCx: tracked.cx,
+        focusCy: tracked.cy,
         reason: 'Đẩy Zoom Ease-Out 111% đúng nhịp giữa 2 cảnh B-Roll; các đoạn khác giữ khung sạch'
       });
     }
@@ -720,6 +812,21 @@ function buildFallbackBrainPlan({
       `Căn Vùng An Toàn TikTok (+21% đáy, +13% phải) với font Be Vietnam Pro.`
     ]
   };
+  const fallbackTrack = normalizeSubjectFocusTrack(null, totalDur, detectedSubject);
+  planObj.subjectFocusTrack = fallbackTrack;
+  planObj.samplingStats = {
+    sceneCount: sceneInfo.shotCount || 1,
+    candidateFramesCount: 1,
+    sentFramesCount: 1,
+    refinementFramesCount: 0,
+    tier1Model: 'heuristic',
+    tier2Model: 'heuristic'
+  };
+  planObj.modelTiering = {
+    stage1Classifier: 'heuristic',
+    stage2Planner: 'heuristic',
+    tracker: 'normalized_fallback'
+  };
   const audit = buildProEditorialAudit({ probe, silenceInfo, sceneInfo, plan: planObj, brollNames });
   planObj.proMetrics = audit.proMetrics;
   planObj.frameReading = audit.frameReading;
@@ -728,8 +835,38 @@ function buildFallbackBrainPlan({
 }
 
 /**
- * Multimodal AI Brain Director: inspects video frames + audio, audits simplicity,
- * builds a full CapCut Storyboard (B-Roll cutaways, PiP, Punch-Ins, 2-tone Callouts, SFX).
+ * Picks up to maxOut best-scored frames across scenes after Stage-1 quality prefiltering.
+ */
+function selectStage1Candidates(candidates, maxOut = 15) {
+  if (!Array.isArray(candidates) || !candidates.length) return [];
+  if (candidates.length <= maxOut) return candidates;
+  const byScene = new Map();
+  for (const c of candidates) {
+    const k = Number(c.sceneIdx) || 0;
+    if (!byScene.has(k)) byScene.set(k, []);
+    byScene.get(k).push(c);
+  }
+  const picked = [];
+  for (const group of byScene.values()) {
+    group.sort((a, b) => (b.qualityScore || 0) - (a.qualityScore || 0));
+    picked.push(group[0]);
+  }
+  if (picked.length < maxOut) {
+    const used = new Set(picked.map((p) => p.ts));
+    const rest = candidates
+      .filter((c) => !used.has(c.ts))
+      .sort((a, b) => (b.qualityScore || 0) - (a.qualityScore || 0));
+    for (const c of rest) {
+      if (picked.length >= maxOut) break;
+      picked.push(c);
+    }
+  }
+  return picked.sort((a, b) => a.ts - b.ts).slice(0, maxOut);
+}
+
+/**
+ * Multimodal AI Brain Director: two-stage dense sampling (Flash-Lite filter + Flash Planner),
+ * object/face/product tracking, product reference frame capture, and CapCut Storyboard planning.
  */
 async function measureAndPlanWithBrain({
   inputPath,
@@ -767,7 +904,20 @@ async function measureAndPlanWithBrain({
     ? await detectSceneBoundaries(inputPath, { probe })
     : { sceneTimes: [0], shotCount: 1 };
 
-  const frames = await extractVideoKeyframes(inputPath, workDir, 9, sceneInfo.sceneTimes);
+  const denseResult = await extractDenseCandidateFrames(inputPath, path.join(workDir, 'dense_frames'), {
+    probe,
+    sceneInfo,
+    maxCandidates: 26
+  });
+  let candidatePool = denseResult.candidates && denseResult.candidates.length
+    ? denseResult.candidates
+    : (await extractVideoKeyframes(inputPath, workDir, 10, sceneInfo.sceneTimes)).map((p, i) => ({
+        path: p,
+        ts: +(i * Math.max(0.5, (probe.durationSec || 6) / 10)).toFixed(2),
+        sceneIdx: i,
+        qualityScore: 0.8
+      }));
+
   let mp3Path = '';
   if (!isImage && probe.hasAudio) {
     mp3Path = path.join(workDir, 'brain_audio.mp3');
@@ -793,10 +943,117 @@ async function measureAndPlanWithBrain({
     });
     fb.videoGoal = videoGoal;
     fb.brollPolicy = brollPolicy;
+    fb.productRefFramePath = candidatePool[0]?.path || '';
+    fb.samplingStats.candidateFramesCount = candidatePool.length;
     return { probe, silenceInfo, sceneInfo, plan: fb, source: 'heuristic_no_key' };
   }
 
   const ai = new GoogleGenAI({ apiKey });
+
+  // STAGE 1 (Tier 1: Flash-Lite): Screen dense frames -> identify scene roles, uncertain segments,
+  // rough object/face/product coordinates, and clearest product reference timestamp.
+  let stage1Summary = null;
+  let stage1Frames = selectStage1Candidates(candidatePool, 14);
+  let refinementFrames = [];
+  let productRefFramePath = stage1Frames[Math.floor(stage1Frames.length / 3)]?.path || stage1Frames[0]?.path || '';
+
+  if (!isImage && stage1Frames.length >= 2) {
+    try {
+      const stage1Prompt = [
+        `Nhiệm vụ Stage-1 Screening (${FLASH_LITE_MODEL}): Xem ${stage1Frames.length} khung hình trích theo từng cảnh (${sceneInfo.shotCount} cảnh, tổng ${probe.durationSec}s).`,
+        cleanTitle ? `Chủ đề người dùng nhập: "${cleanTitle}".` : '',
+        '1. Xác định coreEntity (đối tượng/sản phẩm chính).',
+        '2. Chọn `productRefTimestamp`: mốc giây (trong danh sách timestamps) nhìn thấy rõ nét nhất sản phẩm/chủ thể chính.',
+        '3. Gắn `uncertainWindows` (tối đa 3 khoảng giây cần trích thêm ảnh cận cảnh vì khung mờ/thao tác nhanh).',
+        '4. Trả về `roughTracks`: vị trí đối tượng quan trọng (face/person/product) dạng tọa độ chuẩn hóa `0.0–1.0` (`cx`, `cy`, `boxW`, `boxH`).',
+        `Timestamps ứng với các ảnh theo thứ tự: [${stage1Frames.map((f) => `${f.ts}s`).join(', ')}].`
+      ].filter(Boolean).join('\n');
+
+      const s1Blocks = [{ type: 'text', text: stage1Prompt }];
+      for (const f of stage1Frames) {
+        s1Blocks.push({ type: 'image', data: fs.readFileSync(f.path).toString('base64'), mime_type: 'image/jpeg' });
+      }
+      const s1Schema = {
+        type: 'object',
+        properties: {
+          coreEntity: { type: 'string' },
+          productRefTimestamp: { type: 'number' },
+          sceneNotes: { type: 'array', items: { type: 'string' } },
+          uncertainWindows: {
+            type: 'array',
+            items: {
+              type: 'object',
+              properties: {
+                startSec: { type: 'number' },
+                endSec: { type: 'number' },
+                reason: { type: 'string' }
+              },
+              required: ['startSec', 'endSec']
+            }
+          },
+          roughTracks: {
+            type: 'array',
+            items: {
+              type: 'object',
+              properties: {
+                startSec: { type: 'number' },
+                endSec: { type: 'number' },
+                cx: { type: 'number' },
+                cy: { type: 'number' },
+                boxW: { type: 'number' },
+                boxH: { type: 'number' },
+                targetType: { type: 'string' },
+                label: { type: 'string' }
+              },
+              required: ['startSec', 'endSec', 'cx', 'cy', 'targetType']
+            }
+          }
+        },
+        required: ['coreEntity', 'productRefTimestamp', 'uncertainWindows', 'roughTracks']
+      };
+      const s1Res = await Promise.race([
+        ai.interactions.create({
+          model: FLASH_LITE_MODEL,
+          input: s1Blocks,
+          response_format: { type: 'text', mime_type: 'application/json', schema: s1Schema }
+        }),
+        new Promise((_, rej) => setTimeout(() => rej(new Error('STAGE1_TIMEOUT')), 15000))
+      ]);
+      stage1Summary = parseJsonLoose(s1Res && s1Res.output_text);
+    } catch (_) {
+      stage1Summary = null;
+    }
+
+    if (stage1Summary) {
+      const refTs = Number(stage1Summary.productRefTimestamp);
+      if (Number.isFinite(refTs) && refTs >= 0) {
+        const extractedRef = await extractRefinementFrames(
+          inputPath,
+          path.join(workDir, 'ref_product'),
+          [{ startSec: Math.max(0, refTs - 0.15), endSec: Math.min(probe.durationSec || 10, refTs + 0.35), reason: 'product_ref' }],
+          probe
+        );
+        if (extractedRef[0]?.path) productRefFramePath = extractedRef[0].path;
+      }
+      if (Array.isArray(stage1Summary.uncertainWindows) && stage1Summary.uncertainWindows.length > 0) {
+        refinementFrames = await extractRefinementFrames(
+          inputPath,
+          path.join(workDir, 'refine_frames'),
+          stage1Summary.uncertainWindows.slice(0, 3),
+          probe
+        );
+      }
+    }
+  } else if (isImage && fs.existsSync(inputPath)) {
+    productRefFramePath = stage1Frames[0]?.path || inputPath;
+  }
+
+  // Merge curated Stage-1 frames + refinement frames (cap 18 high-value frames sent to Tier-2 Planner)
+  const framesWithMeta = [
+    ...stage1Frames.map((f) => ({ path: f.path, ts: f.ts, tag: 'scene' })),
+    ...refinementFrames.map((r) => ({ path: r.path, ts: r.ts, tag: 'refine' }))
+  ].sort((a, b) => a.ts - b.ts).slice(0, 18);
+  const frames = framesWithMeta.map((f) => f.path);
   const inputBlocks = [];
   const brollListText = Array.isArray(brollNames) && brollNames.length > 0
     ? `Người dùng có đính kèm ${brollNames.length} tệp minh họa riêng: ${brollNames.map((n, i) => `[${i}] ${n}`).join(', ')}. Hãy gán userAssetIndex phù hợp nếu khớp nội dung!`
@@ -859,8 +1116,14 @@ async function measureAndPlanWithBrain({
     '   - Ưu tiên `videoEffect = "none"` (hoặc `"sharpen"` rất nhẹ), chuyển cảnh dịu `fade` / `smoothleft` (`recommendedTransitionMood = "gentle"`), `stickerBadge = "none"`. Cấm `glitch`, `vhs`, `rgb_split`, `camera_shake`, `blur` với video đời thực/bán hàng.',
     '7. CẮT ĐOẠN THỪA THÔNG MINH (cutSegments) & TỶ LỆ (`recommendedRatio`):',
     '   - Chỉ đưa vào `cutSegments` đoạn thật sự thừa (setup máy quay đầu/cuối, vấp lặp từ, khoảng lặng chết >0.8s). Không bao giờ cắt ngang chữ đang nói.',
+    '8. OBJECT / FACE / PRODUCT TRACKING (`subjectFocusTrack`) & SMART REFRAMING:',
+    '   - Phân tích vị trí khuôn mặt, người VÀ SẢN PHẨM CHÍNH xuyên suốt thời lượng! Nếu sản phẩm (vd: quần âu đen, gói miến, chai serum) nằm lệch trái/phải (`cx = 0.28` hoặc `0.72`), PHẢI ghi vào `subjectFocusTrack` `[{startSec, endSec, cx, cy, boxW, boxH, targetType: "face"|"person"|"product", label}]` (tọa độ chuẩn hóa `0.0–1.0`) VÀ gắn `focusCx`, `focusCy` tương ứng cho từng `brollBeats` và `punchInBeats` để hệ thống Smart Reframing & B-Cam crop đúng đối tượng, KHÔNG cắt mất sản phẩm!',
+    stage1Summary
+      ? `DỮ LIỆU SÀNG LỌC STAGE-1 (${FLASH_LITE_MODEL}): coreEntity="${stage1Summary.coreEntity || ''}", productRefTimestamp=${stage1Summary.productRefTimestamp || 0}s, roughTracks=${JSON.stringify((stage1Summary.roughTracks || []).slice(0, 6))}.`
+      : '',
+    `Các ảnh đính kèm (${framesWithMeta.length} khung lấy mẫu theo cảnh & điểm chi tiết) tương ứng mốc: [${framesWithMeta.map((f) => `${f.ts}s(${f.tag})`).join(', ')}].`,
     'TRẢ VỀ ĐẦY ĐỦ JSON ĐÚNG SCHEMA.'
-  ].join('\n');
+  ].filter(Boolean).join('\n');
 
   inputBlocks.push({ type: 'text', text: prompt });
 
@@ -893,6 +1156,7 @@ async function measureAndPlanWithBrain({
       categoryLabel: { type: 'string' },
       detectedSubject: { type: 'string' },
       coreEntity: { type: 'string' },
+      productRefTimestamp: { type: 'number' },
       confidence: { type: 'number' },
       directorMode: { type: 'string' },
       simplicityScoreBefore: { type: 'number' },
@@ -929,6 +1193,23 @@ async function measureAndPlanWithBrain({
       voiceoverReason: { type: 'string' },
       voiceoverScript: { type: 'string' },
       reasoningSteps: { type: 'array', items: { type: 'string' } },
+      subjectFocusTrack: {
+        type: 'array',
+        items: {
+          type: 'object',
+          properties: {
+            startSec: { type: 'number' },
+            endSec: { type: 'number' },
+            cx: { type: 'number' },
+            cy: { type: 'number' },
+            boxW: { type: 'number' },
+            boxH: { type: 'number' },
+            targetType: { type: 'string' },
+            label: { type: 'string' }
+          },
+          required: ['startSec', 'endSec', 'cx', 'cy', 'targetType']
+        }
+      },
       cutSegments: {
         type: 'array',
         items: {
@@ -950,6 +1231,8 @@ async function measureAndPlanWithBrain({
             endSec: { type: 'number' },
             scale: { type: 'number' },
             zoomType: { type: 'string' },
+            focusCx: { type: 'number' },
+            focusCy: { type: 'number' },
             reason: { type: 'string' }
           },
           required: ['startSec', 'endSec', 'reason']
@@ -971,6 +1254,8 @@ async function measureAndPlanWithBrain({
             layout: { type: 'string' },
             transitionIn: { type: 'string' },
             transitionOut: { type: 'string' },
+            focusCx: { type: 'number' },
+            focusCy: { type: 'number' },
             userAssetIndex: { type: 'number' }
           },
           required: ['startSec', 'durationSec', 'topic', 'imagePrompt', 'searchQuery', 'layout']
@@ -1033,6 +1318,7 @@ async function measureAndPlanWithBrain({
       'socialCaption',
       'needsVoiceover',
       'voiceoverReason',
+      'subjectFocusTrack',
       'cutSegments',
       'punchInBeats',
       'brollBeats',
@@ -1041,8 +1327,9 @@ async function measureAndPlanWithBrain({
     ]
   };
 
-  const models = ['gemini-3.5-flash-lite'];
+  const models = getStage2Models();
   for (const model of models) {
+    const modelTimeoutMs = model === FLASH_PLANNER_MODEL ? 9500 : 24000;
     try {
       const interaction = await Promise.race([
         ai.interactions.create({
@@ -1054,7 +1341,7 @@ async function measureAndPlanWithBrain({
             schema
           }
         }),
-        new Promise((_, rej) => setTimeout(() => rej(new Error('GEMINI_BRAIN_TIMEOUT')), 32000))
+        new Promise((_, rej) => setTimeout(() => rej(new Error('GEMINI_BRAIN_TIMEOUT')), modelTimeoutMs))
       ]);
       const parsed = parseJsonLoose(interaction && interaction.output_text);
       if (parsed && parsed.category) {
@@ -1103,6 +1390,24 @@ async function measureAndPlanWithBrain({
 
         const finalSubject = cleanTitle || parsed.detectedSubject || (isImage ? 'Video dựng từ Ảnh AI' : 'Nội dung video');
         const finalEntity = String(parsed.coreEntity || cleanTitle || parsed.detectedSubject || '').trim();
+        const rawTrack = Array.isArray(parsed.subjectFocusTrack) && parsed.subjectFocusTrack.length > 0
+          ? parsed.subjectFocusTrack
+          : (stage1Summary && Array.isArray(stage1Summary.roughTracks) ? stage1Summary.roughTracks : []);
+        const normalizedTrack = normalizeSubjectFocusTrack(rawTrack, probe.durationSec || 10, finalEntity || finalSubject);
+
+        const s2RefTs = Number(parsed.productRefTimestamp);
+        if (!isImage && Number.isFinite(s2RefTs) && s2RefTs >= 0 && Math.abs(s2RefTs - (Number(stage1Summary?.productRefTimestamp) || -99)) > 1.2) {
+          try {
+            const betterRef = await extractRefinementFrames(
+              inputPath,
+              path.join(workDir, 'ref_product_s2'),
+              [{ startSec: Math.max(0, s2RefTs - 0.15), endSec: Math.min(probe.durationSec || 10, s2RefTs + 0.35), reason: 's2_ref' }],
+              probe
+            );
+            if (betterRef[0]?.path) productRefFramePath = betterRef[0].path;
+          } catch (_) {}
+        }
+
         const needsBroll = isImage ? true : (parsed.needsBroll !== false);
         const sb = normalizeStoryboardBeats(
           parsed.brollBeats,
@@ -1112,7 +1417,8 @@ async function measureAndPlanWithBrain({
           finalEntity || finalSubject,
           false,
           needsBroll,
-          Array.isArray(parsed.punchInBeats) ? parsed.punchInBeats : []
+          Array.isArray(parsed.punchInBeats) ? parsed.punchInBeats : [],
+          normalizedTrack
         );
 
         // Enforce clean, tasteful effects/transitions (never glitch/vhs/camera_shake on normal spoken/food/sales videos)
@@ -1180,6 +1486,21 @@ async function measureAndPlanWithBrain({
           voiceoverReason: String(parsed.voiceoverReason || '').trim(),
           voiceoverScript: resolvedVoScript,
           reasoningSteps: Array.isArray(parsed.reasoningSteps) ? parsed.reasoningSteps : [],
+          subjectFocusTrack: normalizedTrack,
+          productRefFramePath,
+          samplingStats: {
+            sceneCount: sceneInfo.shotCount || 1,
+            candidateFramesCount: candidatePool.length,
+            sentFramesCount: frames.length,
+            refinementFramesCount: refinementFrames.length,
+            tier1Model: stage1Summary ? FLASH_LITE_MODEL : 'signalstats_only',
+            tier2Model: model
+          },
+          modelTiering: {
+            stage1Classifier: stage1Summary ? FLASH_LITE_MODEL : 'ffmpeg_signalstats',
+            stage2Planner: model,
+            tracker: `vision_object_tracking (${normalizedTrack.length} spans)`
+          },
           cutSegments: safeCutSegments,
           segments: cleanSegs,
           storyboard: sb
@@ -1200,7 +1521,7 @@ async function measureAndPlanWithBrain({
         };
       }
     } catch (_) {
-      // Try fallback model
+      if (model === FLASH_PLANNER_MODEL) markFlashPlannerDown();
     }
   }
 
@@ -1217,6 +1538,9 @@ async function measureAndPlanWithBrain({
   });
   fbPlan.videoGoal = videoGoal;
   fbPlan.brollPolicy = brollPolicy;
+  fbPlan.productRefFramePath = productRefFramePath;
+  fbPlan.samplingStats.candidateFramesCount = candidatePool.length;
+  fbPlan.samplingStats.sentFramesCount = frames.length;
   return {
     probe,
     silenceInfo,
@@ -1311,8 +1635,15 @@ async function analyzeReferenceStyle({ inputPath, workDir }) {
 }
 
 module.exports = {
+  FLASH_LITE_MODEL,
+  FLASH_PLANNER_MODEL,
+  isFlashPlannerBlocked,
+  markFlashPlannerDown,
+  getStage2Models,
   ensureBuiltInBgms,
   extractVideoKeyframes,
+  normalizeSubjectFocusTrack,
+  resolveFocusAtTime,
   synthesizeVietnameseVoiceover,
   measureAndPlanWithBrain,
   analyzeReferenceStyle

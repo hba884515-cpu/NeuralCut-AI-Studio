@@ -653,9 +653,13 @@ async function runAutoEditJob(options = {}, onProgress = () => {}) {
     enableSfx = true,
     enableLogoEndCard = false,
     userBrollPaths = [],
+    subjectTrack = [],
+    productRefFramePath = '',
     brollPolicy = 'allow_ai_stock',
     sfxDir = path.join(__dirname, 'sfx')
   } = options;
+
+  let normalizedTrack = Array.isArray(subjectTrack) ? subjectTrack.map((t) => ({ ...t })) : [];
 
   let inputPath = path.resolve(rawInputPath);
   const outputPath = path.resolve(rawOutputPath);
@@ -746,7 +750,59 @@ async function runAutoEditJob(options = {}, onProgress = () => {}) {
         .map((q) => ({ ...q, timeSec: remapTs(q.timeSec) }))
         .filter((q) => q.timeSec >= 0 && q.timeSec < maxClipDur - 0.1);
     }
+    if (normalizedTrack.length > 0) {
+      normalizedTrack = normalizedTrack
+        .map((t) => ({ ...t, startSec: remapTs(t.startSec), endSec: remapTs(t.endSec) }))
+        .filter((t) => t.endSec > t.startSec + 0.1);
+    }
   }
+
+  const resolveTrackFocus = (ts) => {
+    if (!normalizedTrack.length) return { cx: 0.5, cy: 0.44 };
+    const hit = normalizedTrack.find((t) => ts >= t.startSec && ts <= t.endSec);
+    if (hit) return { cx: Number(hit.cx) || 0.5, cy: Number(hit.cy) || 0.44 };
+    let best = normalizedTrack[0];
+    let minDist = Infinity;
+    for (const t of normalizedTrack) {
+      const mid = ((Number(t.startSec) || 0) + (Number(t.endSec) || 0)) * 0.5;
+      const d = Math.abs(ts - mid);
+      if (d < minDist) {
+        minDist = d;
+        best = t;
+      }
+    }
+    return { cx: Number(best.cx) || 0.5, cy: Number(best.cy) || 0.44 };
+  };
+
+  const buildDynamicCropCoords = (trackList) => {
+    if (!Array.isArray(trackList) || trackList.length === 0) {
+      return { xExpr: '(iw-ow)/2', yExpr: '(ih-oh)/2' };
+    }
+    const clamped = trackList.slice(0, 8).map((t) => ({
+      startSec: Math.max(0, Number(t.startSec) || 0),
+      endSec: Math.max(0.1, Number(t.endSec) || 999),
+      cx: Math.max(0.15, Math.min(0.85, Number(t.cx) || 0.5)),
+      cy: Math.max(0.15, Math.min(0.85, Number(t.cy) || 0.44))
+    }));
+    const buildPiecewise = (key, fallbackVal) => {
+      let expr = fallbackVal.toFixed(3);
+      for (let k = clamped.length - 1; k >= 0; k--) {
+        const sp = clamped[k];
+        if (k === clamped.length - 1) {
+          expr = sp[key].toFixed(3);
+        } else {
+          expr = `if(lt(t\\,${sp.endSec.toFixed(2)})\\,${sp[key].toFixed(3)}\\,${expr})`;
+        }
+      }
+      return expr;
+    };
+    const cxExpr = buildPiecewise('cx', clamped[0].cx);
+    const cyExpr = buildPiecewise('cy', clamped[0].cy);
+    return {
+      xExpr: `max(0\\,min(iw-ow\\,iw*(${cxExpr})-ow/2))`,
+      yExpr: `max(0\\,min(ih-oh\\,ih*(${cyExpr})-oh/2))`
+    };
+  };
 
   // Stage 2: Subtitles & Motion Graphics
   let segments = [];
@@ -827,6 +883,7 @@ async function runAutoEditJob(options = {}, onProgress = () => {}) {
         const ch = brollChunks[i];
         const bDurWithTail = +(ch.end - ch.start + xfadeDur + 0.2).toFixed(2);
         const beatCopy = { ...ch.broll, durationSec: bDurWithTail };
+        const trackedFocus = resolveTrackFocus(ch.start + bDurWithTail * 0.5);
         const clipOut = await buildBrollClipSegment({
           beat: beatCopy,
           idx: i,
@@ -837,6 +894,8 @@ async function runAutoEditJob(options = {}, onProgress = () => {}) {
           ratio,
           userBrollPaths,
           sourceVideoPath: clipPath,
+          productRefFramePath,
+          focusPoint: trackedFocus,
           videoTitle,
           coreEntity,
           brollPolicy
@@ -918,15 +977,17 @@ async function runAutoEditJob(options = {}, onProgress = () => {}) {
     motionFilter = `,fps=${safeFps},zoompan=z='min(1.12,1+0.0012*on)':x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':d=1:s=${W}x${H}:fps=${safeFps}`;
   }
 
-  // Build base [vbase] from [0:v]
+  // Build base [vbase] from [0:v] with Object/Subject-Tracked Smart Reframing
   const srcAspect = (Number(clipProbe.width) || W) / Math.max(1, Number(clipProbe.height) || H);
   const dstAspect = W / Math.max(1, H);
   const sameAspect = Math.abs(srcAspect - dstAspect) < 0.04;
+  const hasOffCenterTrack = normalizedTrack.some((t) => Math.abs((Number(t.cx) || 0.5) - 0.5) >= 0.07 || Math.abs((Number(t.cy) || 0.46) - 0.46) >= 0.12);
 
   if (ratio === 'keep' || sameAspect) {
     vFilters.push(`[0:v]scale=${W}:${H}:flags=fast_bilinear${colorFilter}${motionFilter},fps=${safeFps},setsar=1,format=yuv420p[vbase]`);
-  } else if (frameStyle === 'crop_fill') {
-    vFilters.push(`[0:v]scale=${W}:${H}:force_original_aspect_ratio=increase:flags=fast_bilinear,crop=${W}:${H}${colorFilter}${motionFilter},fps=${safeFps},setsar=1,format=yuv420p[vbase]`);
+  } else if (frameStyle === 'crop_fill' || frameStyle === 'smart_reframe' || (frameStyle !== 'blur_fit' && hasOffCenterTrack)) {
+    const { xExpr, yExpr } = buildDynamicCropCoords(normalizedTrack);
+    vFilters.push(`[0:v]scale=${W}:${H}:force_original_aspect_ratio=increase:flags=fast_bilinear,crop=w=${W}:h=${H}:x='${xExpr}':y='${yExpr}'${colorFilter}${motionFilter},fps=${safeFps},setsar=1,format=yuv420p[vbase]`);
   } else {
     vFilters.push(
       `[0:v]split=2[bgsrc][fgsrc]`,
@@ -974,9 +1035,12 @@ async function runAutoEditJob(options = {}, onProgress = () => {}) {
       } else if (ch.kind === 'main_punch') {
         const delta = Math.max(0.08, Math.min(0.14, (Number(ch.punch && ch.punch.scale) || 1.11) - 1.0));
         const framesTotal = Math.max(12, Math.round(segDur * safeFps));
+        const pTrack = resolveTrackFocus((ch.start + ch.end) * 0.5);
+        const pCx = Number.isFinite(Number(ch.punch?.focusCx)) ? Math.max(0.15, Math.min(0.85, Number(ch.punch.focusCx))) : pTrack.cx;
+        const pCy = Number.isFinite(Number(ch.punch?.focusCy)) ? Math.max(0.15, Math.min(0.85, Number(ch.punch.focusCy))) : pTrack.cy;
         const easeZoom = `1+${delta.toFixed(3)}*if(lt(in/${framesTotal}\\,0.34)\\,1-pow(1-in/(0.34*${framesTotal})\\,3)\\,if(lt(in/${framesTotal}\\,0.74)\\,1\\,1-pow(min(1\\,(in/${framesTotal}-0.74)/0.26)\\,2)))`;
         vFilters.push(
-          `[ms${i}]fps=${safeFps},trim=start=${ch.start}:end=${tailEnd},setpts=PTS-STARTPTS,scale=${zoomUpW}:${zoomUpH}:flags=fast_bilinear,zoompan=z='${easeZoom}':x='iw/2-(iw/zoom/2)':y='ih*0.44-(ih/zoom*0.44)':d=1:s=${W}x${H}:fps=${safeFps},setsar=1,format=yuv420p[seg${i}]`
+          `[ms${i}]fps=${safeFps},trim=start=${ch.start}:end=${tailEnd},setpts=PTS-STARTPTS,scale=${zoomUpW}:${zoomUpH}:flags=fast_bilinear,zoompan=z='${easeZoom}':x='iw*${pCx.toFixed(3)}-(iw/zoom*${pCx.toFixed(3)})':y='ih*${pCy.toFixed(3)}-(ih/zoom*${pCy.toFixed(3)})':d=1:s=${W}x${H}:fps=${safeFps},setsar=1,format=yuv420p[seg${i}]`
         );
       } else if (ch.kind === 'broll_full' && ch.brollClipPath) {
         const bIdx = nextIdx++;
@@ -1121,10 +1185,11 @@ async function runAutoEditJob(options = {}, onProgress = () => {}) {
   }
 
   const finalAudioDur = logoEndCardPath ? (Number(durCap) + 1.06).toFixed(2) : durCap;
+  const fadeStartSec = Math.max(0.2, +(Number(finalAudioDur) - 0.32).toFixed(2));
   const audioPolish = ',acompressor=threshold=-16dB:ratio=2.4:attack=8:release=120,alimiter=limit=0.92:attack=5:release=60';
   const padTail = logoEndCardPath
-    ? `${audioPolish},apad=pad_dur=1.20,atrim=0:${finalAudioDur}`
-    : `${audioPolish},atrim=0:${durCap}`;
+    ? `${audioPolish},apad=pad_dur=1.20,atrim=0:${finalAudioDur},afade=t=out:st=${fadeStartSec}:d=0.30`
+    : `${audioPolish},atrim=0:${durCap},afade=t=out:st=${fadeStartSec}:d=0.30`;
 
   if (audioLabels.length >= 2) {
     vFilters.push(`${audioLabels.join('')}amix=inputs=${audioLabels.length}:duration=first:normalize=0${padTail}[aout]`);
@@ -1171,7 +1236,10 @@ async function runAutoEditJob(options = {}, onProgress = () => {}) {
     segments,
     aiWarning,
     brollCount: brollClips.length,
-    brollSources
+    brollSources,
+    subjectTrack: normalizedTrack,
+    usedBgm: hasBgm,
+    endingAudioFadeOut: true
   };
 }
 

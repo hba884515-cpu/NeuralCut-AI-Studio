@@ -1021,6 +1021,17 @@
     if ($('analysisMediaSelect')) $('analysisMediaSelect').innerHTML = optionsHtml;
     if ($('editorMediaSelect')) $('editorMediaSelect').innerHTML = optionsHtml;
     if ($('brainMediaSelect')) $('brainMediaSelect').innerHTML = optionsHtml;
+    if ($('brainStoryClipsSelect')) {
+      const prevStory = new Set(Array.from($('brainStoryClipsSelect').selectedOptions || []).map((o) => o.value));
+      $('brainStoryClipsSelect').innerHTML = state.uploads
+        .map(
+          (u) =>
+            `<option value="${escapeHtml(u.name)}" ${prevStory.has(u.name) ? 'selected' : ''}>${
+              u.mediaType === 'image' ? '🖼️' : '🎥'
+            } ${escapeHtml(u.name)}</option>`
+        )
+        .join('');
+    }
 
     if ($('brainBrollSelect')) {
       const prevSelected = new Set(getSelectedBrainBrollNames());
@@ -2716,6 +2727,7 @@
 
     if ($('btnBrainMeasureOnly')) $('btnBrainMeasureOnly').addEventListener('click', measureBrainOnly);
     if ($('btnBrainExecute')) $('btnBrainExecute').addEventListener('click', startBrainAutopilot);
+    if ($('btnAssembleStory')) $('btnAssembleStory').addEventListener('click', assembleStoryClips);
     if ($('btnBrainProceed')) {
       $('btnBrainProceed').addEventListener('click', () => {
         const cortex = $('brainPanelCortex');
@@ -4120,6 +4132,25 @@
       }
     }
 
+    if ($('brTrackingSummary')) {
+      const ss = plan.samplingStats || {};
+      const mt = plan.modelTiering || {};
+      const tracks = Array.isArray(plan.subjectFocusTrack) ? plan.subjectFocusTrack : [];
+      if (ss.candidateFramesCount || tracks.length) {
+        const trackTxt = tracks
+          .slice(0, 4)
+          .map((t) => `${t.label || t.targetType} (${t.startSec}s-${t.endSec}s @ ${Math.round((t.cx || 0.5) * 100)}%,${Math.round((t.cy || 0.45) * 100)}%)`)
+          .join(' • ');
+        $('brTrackingSummary').style.display = 'block';
+        $('brTrackingSummary').innerHTML =
+          `🔬 <strong>Quét đa tầng &amp; Tracking:</strong> ${ss.sceneCount || 1} cảnh → lọc <strong>${ss.candidateFramesCount || 0}</strong> khung ứng viên → gửi <strong>${ss.sentFramesCount || 0}</strong> khung tinh gọn (${ss.refinementFramesCount || 0} cận bổ sung)` +
+          `<br/>🧠 <strong>Phân tầng Model:</strong> Sàng lọc <code>${escapeHtml(mt.stage1Classifier || 'flash-lite')}</code> → Đạo diễn <code>${escapeHtml(mt.stage2Planner || 'flash')}</code>` +
+          (trackTxt ? `<br/>🎯 <strong>Object Tracking &amp; Reframe:</strong> ${escapeHtml(trackTxt)}` : '');
+      } else {
+        $('brTrackingSummary').style.display = 'none';
+      }
+    }
+
     // Frame-by-Frame Shot Inspection Timeline
     if ($('brFrameReadingWrap') && $('brFrameReadingList')) {
       const readings = Array.isArray(plan.frameReading) ? plan.frameReading : [];
@@ -4491,6 +4522,49 @@
     return Array.from(sel.selectedOptions || []).map((o) => o.value).filter(Boolean);
   }
 
+  async function assembleStoryClips() {
+    const sel = $('brainStoryClipsSelect');
+    const clipNames = sel ? Array.from(sel.selectedOptions || []).map((o) => o.value).filter(Boolean) : [];
+    if (clipNames.length < 2) {
+      showToast('Hãy giữ Ctrl/Cmd (hoặc chạm chọn) ít nhất 2 clip trong danh sách AI Story Director!');
+      return;
+    }
+    const btn = $('btnAssembleStory');
+    const st = $('brainStoryStatus');
+    if (btn) btn.disabled = true;
+    if (st) st.textContent = `⏳ Đang phân loại & sắp xếp ${clipNames.length} clip bằng AI Story Director...`;
+    try {
+      const r = await api('/api/brain/story-assemble', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          clipNames,
+          videoTitle: $('brainVideoTitleInput')?.value?.trim() || '',
+          videoGoal: $('brainGoalSelect')?.value || state.brain.videoGoal || 'auto',
+          ratio: state.brain.ratioMode || 'auto'
+        })
+      });
+      if (!r || !r.masterFileName) throw new Error(r?.error || 'Không ghép được Story');
+      await refreshUploads();
+      state.selectedInput = r.masterFileName;
+      if ($('brainMediaSelect')) $('brainMediaSelect').value = r.masterFileName;
+      updateBrainInputPreview(r.masterFileName);
+      if (st) {
+        st.textContent = `✅ Đã ghép ${r.storyPlan?.totalClipsUsed || clipNames.length} cảnh: ${r.storyPlan?.narrativeArc || r.masterFileName}`;
+      }
+      renderBrainLogs([
+        `📖 AI Story Director (${r.storyPlan?.modelTiering?.clipClassifier} → ${r.storyPlan?.modelTiering?.storySequencer}): ${r.storyPlan?.narrativeArc}`,
+        `✅ Đã tạo Master Clip "${r.masterFileName}" (${r.masterProbe?.durationSec || 0}s) và nạp vào Bộ Não!`
+      ]);
+      showToast('📖 AI Story Director đã ghép câu chuyện! Bấm Đo lường hoặc Kích hoạt Bộ Não ngay.');
+    } catch (err) {
+      if (st) st.textContent = `❌ ${err.message}`;
+      showToast(`Lỗi AI Story Director: ${err.message}`);
+    } finally {
+      if (btn) btn.disabled = false;
+    }
+  }
+
   async function measureBrainOnly() {
     const target = $('brainMediaSelect')?.value || state.selectedInput;
     if (!target) {
@@ -4719,7 +4793,8 @@
             const qc = job.result.qcReport;
             $('brainQcCard').style.display = 'flex';
             if ($('brainQcScoreBadge')) {
-              $('brainQcScoreBadge').textContent = qc.passed ? `✅ ${qc.score}/10 Đạt chuẩn` : `⚠️ ${qc.score}/10`;
+              const aesTxt = qc.aestheticScore !== undefined ? ` • Thẩm mỹ ${qc.aestheticScore}/10` : '';
+              $('brainQcScoreBadge').textContent = qc.passed ? `✅ ${qc.score}/10 Đạt chuẩn${aesTxt}` : `⚠️ ${qc.score}/10${aesTxt}`;
               $('brainQcScoreBadge').className = qc.passed ? 'badge badge-green' : 'badge badge-purple';
             }
             if ($('brainQcSummary')) $('brainQcSummary').textContent = qc.summary || '';

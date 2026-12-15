@@ -5,6 +5,7 @@ const { execFile } = require('child_process');
 const { GoogleGenAI } = require('@google/genai');
 const { ffmpegPath, probeVideo } = require('./mediaProbe');
 const { getGeminiApiKey } = require('./envStore');
+const { getStage2Models, markFlashPlannerDown, FLASH_PLANNER_MODEL, FLASH_LITE_MODEL } = require('./aiBrain');
 
 const IS_CLOUD = Boolean(
   process.env.RENDER ||
@@ -93,7 +94,7 @@ async function tryGeminiImage(prompt, outPath, ratio = '9:16', refFramePath = ''
   if (!apiKey) return false;
   const ai = new GoogleGenAI({ apiKey });
   const validRatio = ['16:9', '9:16', '1:1'].includes(ratio) ? ratio : '9:16';
-  const models = ['gemini-nano-banana-2.1', 'gemini-3.1-flash-lite-image'];
+  const models = ['gemini-3.1-flash-lite-image', 'gemini-3.1-flash-image'];
 
   const textPrompt = `${prompt}, photorealistic commercial photography, natural editorial lighting, sharp focus on exact real product, strictly no text overlays, no watermarks`;
   const inputPayload = (refFramePath && fs.existsSync(refFramePath))
@@ -114,7 +115,7 @@ async function tryGeminiImage(prompt, outPath, ratio = '9:16', refFramePath = ''
             aspect_ratio: validRatio
           }
         }),
-        new Promise((_, rej) => setTimeout(() => rej(new Error('GEMINI_IMAGE_TIMEOUT')), 16000))
+        new Promise((_, rej) => setTimeout(() => rej(new Error('GEMINI_IMAGE_TIMEOUT')), 11000))
       ]);
       const imgData =
         (r && r.output_image && r.output_image.data) ||
@@ -135,14 +136,24 @@ async function tryGeminiImage(prompt, outPath, ratio = '9:16', refFramePath = ''
 }
 
 /**
- * Vision Verification Gate: Rejects wrong AI/stock illustrations (e.g., yellow instant ramen when title says "Miến dong")
- * before they can ever enter the user's video!
+ * Vision Verification Gate (Product-Referenced): Compares candidate B-Roll side-by-side
+ * against the actual product frame from the user's video (form, material, color, model)
+ * so mismatched items or lookalikes are rejected before entering the timeline.
  */
-async function verifyBrollImageMatchesSubject(imgPath, { videoTitle = '', coreEntity = '', topic = '', negativeSummary = '' }) {
+async function verifyBrollImageMatchesSubject(imgPath, {
+  videoTitle = '',
+  coreEntity = '',
+  topic = '',
+  negativeSummary = '',
+  refFramePath = ''
+}) {
   if (!imgPath || !fs.existsSync(imgPath)) return false;
   const apiKey = getGeminiApiKey();
   const targetDesc = [videoTitle, coreEntity, topic].filter(Boolean).join(' | ').trim();
   if (!apiKey || !targetDesc) return true;
+
+  const hasRef = Boolean(refFramePath && fs.existsSync(refFramePath) && fs.statSync(refFramePath).size > 1200);
+  const models = hasRef ? getStage2Models() : [FLASH_LITE_MODEL];
 
   try {
     const ai = new GoogleGenAI({ apiKey });
@@ -150,47 +161,59 @@ async function verifyBrollImageMatchesSubject(imgPath, { videoTitle = '', coreEn
       'Bạn là kiểm duyệt viên hình ảnh minh họa B-Roll cho video chuyên nghiệp.',
       `Chủ đề / Tiêu đề video: "${targetDesc}".`,
       negativeSummary ? `LƯU Ý CẤM NHẦM LẪN: ${negativeSummary}.` : '',
-      'Hãy kiểm tra kỹ bức ảnh đính kèm và trả về JSON:',
-      '- match = true CHỈ KHI ảnh này miêu tả ĐÚNG đối tượng/món hàng/chủ thể của video (không bị nhầm sang thứ khác, ví dụ miến dong sợi trong/xám KHÔNG ĐƯỢC là mì tôm vàng xoăn/ramen, không có chữ rác đè lên ảnh, không mờ vỡ).',
-      '- match = false NẾU thấy bị nhầm vật thể/món ăn hoặc không liên quan tới tiêu đề.',
-      'Trả về JSON: { "match": boolean, "detected": string, "reason": string }'
+      hasRef
+        ? 'BẠN ĐƯỢC CUNG CẤP 2 ẢNH:\n- ẢNH 1: Khung hình THỰC TẾ chứa sản phẩm/chủ thể gốc trong video người dùng.\n- ẢNH 2: Ảnh B-Roll ứng viên cần kiểm duyệt.\nHÃY ĐỐI CHIẾU TRỰC TIẾP ẢNH 2 VỚI ẢNH 1:\n- match = true CHỈ KHI Ảnh 2 đúng sản phẩm/chủ thể VÀ khớp form dáng, chất liệu, màu sắc, mẫu mã với Ảnh 1 (không phải hàng nhái khác form/khác vải/khác loại sợi, không chữ rác, không mờ vỡ).\n- match = false NGAY NẾU khác form sản phẩm, khác chất liệu, khác mẫu hoặc sai hoàn toàn.'
+        : 'Kiểm tra kỹ ảnh đính kèm: match = true CHỈ KHI miêu tả ĐÚNG đối tượng/sản phẩm của tiêu đề, không nhầm món, không chữ rác, không mờ vỡ.',
+      'Trả về JSON: { "match": boolean, "formMatchScore": number, "detected": string, "reason": string }'
     ].filter(Boolean).join('\n');
 
-    const interaction = await Promise.race([
-      ai.interactions.create({
-        model: 'gemini-3.5-flash-lite',
-        input: [
-          { type: 'text', text: prompt },
-          { type: 'image', data: fs.readFileSync(imgPath).toString('base64'), mime_type: 'image/jpeg' }
-        ],
-        response_format: {
-          type: 'text',
-          mime_type: 'application/json',
-          schema: {
-            type: 'object',
-            properties: {
-              match: { type: 'boolean' },
-              detected: { type: 'string' },
-              reason: { type: 'string' }
-            },
-            required: ['match']
+    const inputs = [{ type: 'text', text: prompt }];
+    if (hasRef) {
+      inputs.push({ type: 'image', data: fs.readFileSync(refFramePath).toString('base64'), mime_type: 'image/jpeg' });
+    }
+    inputs.push({ type: 'image', data: fs.readFileSync(imgPath).toString('base64'), mime_type: 'image/jpeg' });
+
+    for (const model of models) {
+      const waitMs = model === FLASH_PLANNER_MODEL ? 7500 : 9000;
+      try {
+        const interaction = await Promise.race([
+          ai.interactions.create({
+            model,
+            input: inputs,
+            response_format: {
+              type: 'text',
+              mime_type: 'application/json',
+              schema: {
+                type: 'object',
+                properties: {
+                  match: { type: 'boolean' },
+                  formMatchScore: { type: 'number' },
+                  detected: { type: 'string' },
+                  reason: { type: 'string' }
+                },
+                required: ['match']
+              }
+            }
+          }),
+          new Promise((_, rej) => setTimeout(() => rej(new Error('VERIFY_TIMEOUT')), waitMs))
+        ]);
+
+        const raw = String(interaction && interaction.output_text || '').trim();
+        const m = raw.match(/\{[\s\S]*\}/);
+        if (m) {
+          const parsed = JSON.parse(m[0]);
+          if (parsed && typeof parsed.match === 'boolean') {
+            if (hasRef && typeof parsed.formMatchScore === 'number' && parsed.formMatchScore < 0.65) {
+              return false;
+            }
+            return parsed.match;
           }
         }
-      }),
-      new Promise((_, rej) => setTimeout(() => rej(new Error('VERIFY_TIMEOUT')), 11000))
-    ]);
-
-    const raw = String(interaction && interaction.output_text || '').trim();
-    const m = raw.match(/\{[\s\S]*\}/);
-    if (m) {
-      const parsed = JSON.parse(m[0]);
-      if (parsed && typeof parsed.match === 'boolean') {
-        return parsed.match;
+      } catch (_) {
+        if (model === FLASH_PLANNER_MODEL) markFlashPlannerDown();
       }
     }
-  } catch (_) {
-    // On network/API glitch, allow only if image is solid; caller handles fallback safely
-  }
+  } catch (_) {}
   return true;
 }
 
@@ -265,7 +288,10 @@ function tryPollinationsImage(prompt, outPath, width = 540, height = 960) {
   return downloadBinary(url, outPath, 11000);
 }
 
-async function extractSourceCloseUpImage(sourceVideoPath, startSec, outPath, width = 540, height = 960) {
+async function extractSourceCloseUpImage(sourceVideoPath, startSec, outPath, width = 540, height = 960, focusPoint = null) {
+  const cx = Number.isFinite(Number(focusPoint?.cx)) ? Math.max(0.15, Math.min(0.85, Number(focusPoint.cx))) : 0.5;
+  const cy = Number.isFinite(Number(focusPoint?.cy)) ? Math.max(0.15, Math.min(0.85, Number(focusPoint.cy))) : 0.46;
+  const cropExpr = `crop=trunc(iw*0.66/2)*2:trunc(ih*0.66/2)*2:trunc(min(iw-iw*0.66\\,max(0\\,iw*${cx.toFixed(3)}-iw*0.33))/2)*2:trunc(min(ih-ih*0.66\\,max(0\\,ih*${cy.toFixed(3)}-ih*0.33))/2)*2`;
   if (sourceVideoPath && fs.existsSync(sourceVideoPath)) {
     try {
       const ts = Math.max(0.25, Number(startSec) || 1.5).toFixed(2);
@@ -274,7 +300,7 @@ async function extractSourceCloseUpImage(sourceVideoPath, startSec, outPath, wid
         '-ss', ts,
         '-i', sourceVideoPath,
         '-frames:v', '1',
-        '-vf', `crop=iw*0.70:ih*0.70:(iw-iw*0.70)/2:(ih-ih*0.70)/2,scale=${width}:${height}:force_original_aspect_ratio=increase:flags=fast_bilinear,crop=${width}:${height},eq=contrast=1.06:saturation=1.08:brightness=0.01,unsharp=5:5:0.7`,
+        '-vf', `${cropExpr},scale=${width}:${height}:force_original_aspect_ratio=increase:flags=fast_bilinear,crop=${width}:${height},eq=contrast=1.06:saturation=1.08:brightness=0.01,unsharp=5:5:0.7`,
         outPath
       ], path.dirname(outPath), 20000);
       if (fs.existsSync(outPath) && fs.statSync(outPath).size > 2000) return true;
@@ -293,7 +319,7 @@ async function extractSourceCloseUpImage(sourceVideoPath, startSec, outPath, wid
 
 /**
  * Resolves a B-Roll beat into a smooth animated WxH video segment of exact target duration,
- * guarded by Vietnamese Entity Anchors and Vision Verification so wrong items never slip in.
+ * guarded by Vietnamese Entity Anchors, Product Reference Matching, and Object-Tracked B-Cam crops.
  */
 async function buildBrollClipSegment({
   beat,
@@ -305,6 +331,8 @@ async function buildBrollClipSegment({
   ratio = '9:16',
   userBrollPaths = [],
   sourceVideoPath = '',
+  productRefFramePath = '',
+  focusPoint = null,
   videoTitle = '',
   coreEntity = '',
   brollPolicy = 'allow_ai_stock'
@@ -313,6 +341,12 @@ async function buildBrollClipSegment({
   const outClipPath = path.join(workDir, `broll_seg_${idx}.mp4`);
   const overW = Math.round((width * 1.12) / 2) * 2;
   const overH = Math.round((height * 1.12) / 2) * 2;
+  const trackCx = Number.isFinite(Number(beat.focusCx))
+    ? Math.max(0.15, Math.min(0.85, Number(beat.focusCx)))
+    : (Number.isFinite(Number(focusPoint?.cx)) ? Math.max(0.15, Math.min(0.85, Number(focusPoint.cx))) : 0.5);
+  const trackCy = Number.isFinite(Number(beat.focusCy))
+    ? Math.max(0.15, Math.min(0.85, Number(beat.focusCy)))
+    : (Number.isFinite(Number(focusPoint?.cy)) ? Math.max(0.15, Math.min(0.85, Number(focusPoint.cy))) : 0.46);
 
   // Priority 1: Use user-supplied B-Roll asset if available
   let chosenSource = '';
@@ -332,10 +366,12 @@ async function buildBrollClipSegment({
     let verifiedOk = false;
 
     if (allowFabricated) {
-      const refFramePath = path.join(workDir, `broll_ref_${idx}.jpg`);
-      if (sourceVideoPath && fs.existsSync(sourceVideoPath)) {
+      let refFramePath = (productRefFramePath && fs.existsSync(productRefFramePath))
+        ? productRefFramePath
+        : path.join(workDir, `broll_ref_${idx}.jpg`);
+      if (refFramePath.endsWith(`broll_ref_${idx}.jpg`) && sourceVideoPath && fs.existsSync(sourceVideoPath)) {
         try {
-          await extractSourceCloseUpImage(sourceVideoPath, beat.startSec, refFramePath, 540, 540);
+          await extractSourceCloseUpImage(sourceVideoPath, beat.startSec, refFramePath, 540, 540, { cx: trackCx, cy: trackCy });
         } catch (_) {}
       }
 
@@ -346,21 +382,22 @@ async function buildBrollClipSegment({
         videoTitle,
         coreEntity
       });
-      const verifyCtx = { videoTitle, coreEntity, topic: beat.topic, negativeSummary };
+      const verifyCtx = { videoTitle, coreEntity, topic: beat.topic, negativeSummary, refFramePath };
+      const brollDeadline = Date.now() + 26000;
 
-      if (await tryGeminiImage(enrichedPrompt, imgPath, ratio, refFramePath)) {
+      if (Date.now() < brollDeadline && await tryGeminiImage(enrichedPrompt, imgPath, ratio, refFramePath)) {
         verifiedOk = await verifyBrollImageMatchesSubject(imgPath, verifyCtx);
         if (verifiedOk) beat._resolvedSourceType = 'ai_generated';
         else { try { fs.rmSync(imgPath, { force: true }); } catch (_) {} }
       }
-      if (!verifiedOk && safeSearch) {
+      if (!verifiedOk && safeSearch && Date.now() < brollDeadline) {
         if (await tryWikimediaCommonsPhoto(safeSearch, imgPath)) {
           verifiedOk = await verifyBrollImageMatchesSubject(imgPath, verifyCtx);
           if (verifiedOk) beat._resolvedSourceType = 'wikimedia_stock';
           else { try { fs.rmSync(imgPath, { force: true }); } catch (_) {} }
         }
       }
-      if (!verifiedOk) {
+      if (!verifiedOk && Date.now() < brollDeadline) {
         if (await tryPollinationsImage(enrichedPrompt, imgPath, overW, overH)) {
           verifiedOk = await verifyBrollImageMatchesSubject(imgPath, verifyCtx);
           if (verifiedOk) beat._resolvedSourceType = 'ai_generated';
@@ -371,12 +408,12 @@ async function buildBrollClipSegment({
 
     const isRealSourceVideo = sourceVideoPath && fs.existsSync(sourceVideoPath) && !/\.(png|jpe?g|webp)$/i.test(sourceVideoPath);
     if (!verifiedOk && isRealSourceVideo) {
-      // Authentic 2nd-Camera (B-Cam) MOVING close-up cut directly from user's real footage!
+      // Authentic 2nd-Camera (B-Cam) MOVING close-up cut centered on tracked product/subject!
       try {
         const srcProbe = await probeVideo(sourceVideoPath);
         const srcDur = Math.max(1.5, Number(srcProbe?.durationSec) || 6);
         const grabStart = Math.max(0.15, Math.min(Math.max(0.15, srcDur - dur - 0.1), Number(beat.startSec) || 1.2));
-        const vfBCam = `crop=trunc(iw*0.72/2)*2:trunc(ih*0.72/2)*2:(iw-iw*0.72)/2:(ih-ih*0.72)/2,scale=${width}:${height}:force_original_aspect_ratio=increase:flags=fast_bilinear,crop=${width}:${height},eq=contrast=1.06:saturation=1.08:brightness=0.01,unsharp=5:5:0.75,setsar=1,fps=${fps},format=yuv420p`;
+        const vfBCam = `crop=trunc(iw*0.68/2)*2:trunc(ih*0.68/2)*2:trunc(min(iw-iw*0.68\\,max(0\\,iw*${trackCx.toFixed(3)}-iw*0.34))/2)*2:trunc(min(ih-ih*0.68\\,max(0\\,ih*${trackCy.toFixed(3)}-ih*0.34))/2)*2,scale=${width}:${height}:force_original_aspect_ratio=increase:flags=fast_bilinear,crop=${width}:${height},eq=contrast=1.06:saturation=1.08:brightness=0.01,unsharp=5:5:0.75,setsar=1,fps=${fps},format=yuv420p`;
         await runExec(ffmpegPath, [
           '-y', '-hide_banner', '-loglevel', 'error',
           '-ss', grabStart.toFixed(2),
@@ -395,8 +432,8 @@ async function buildBrollClipSegment({
       } catch (_) {}
     }
     if (!verifiedOk) {
-      // Authentic high-res close-up crop from source frame if video clip extraction failed or source is photo
-      await extractSourceCloseUpImage(sourceVideoPath, beat.startSec, imgPath, overW, overH);
+      // Authentic high-res close-up crop centered on tracked product/subject
+      await extractSourceCloseUpImage(sourceVideoPath, beat.startSec, imgPath, overW, overH, { cx: trackCx, cy: trackCy });
       beat._resolvedSourceType = 'source_bcam';
     }
     chosenSource = imgPath;

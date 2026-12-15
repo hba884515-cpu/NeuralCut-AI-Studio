@@ -115,6 +115,7 @@
       </nav>
 
       <div class="nav-actions">
+        <a href="/api/export-source" download="neuralcut-ai-studio-source.zip" class="btn btn-ghost btn-sm" id="btnDownloadSource" title="Tải toàn bộ mã nguồn sạch (.zip không kèm API Key)">📦 Code Web</a>
         <button class="status-chip" id="btnKeyStatus" title="Cấu hình Gemini API Key">
           <span class="dot" id="geminiDot"></span>
           <span id="geminiLabel">Gemini Ready</span>
@@ -286,6 +287,21 @@
               <div class="control-label"><span>Hoặc chọn nhanh video/ảnh đã có trong Studio</span></div>
               <select class="select" id="brainMediaSelect"></select>
             </div>
+
+            <div class="control-group" id="brainStoryDirectorBox" style="margin-top:8px; padding:10px; border-radius:12px; background:rgba(15,23,42,0.52); border:1px solid rgba(56,189,248,0.22);">
+              <div class="control-label" style="margin-bottom:4px;">
+                <span>📖 AI Story Director (Ghép 2–12 clip thành câu chuyện)</span>
+                <span class="badge badge-cyan" style="font-size:10px;">Mới</span>
+              </div>
+              <div style="font-size:11px; color:var(--text-muted); margin-bottom:6px;">
+                Chọn nhiều clip rời (mở hàng → lấy SP → cận chi tiết → dùng thử → đánh giá), AI tự xếp thứ tự &amp; dựng mạch truyện hoàn chỉnh:
+              </div>
+              <select class="select" id="brainStoryClipsSelect" multiple size="4" style="min-height:84px; padding:6px;"></select>
+              <div style="display:flex; gap:8px; align-items:center; margin-top:8px; flex-wrap:wrap;">
+                <button type="button" class="btn btn-primary btn-sm" id="btnAssembleStory">📖 AI Xếp Thứ Tự &amp; Ghép Câu Chuyện</button>
+                <span id="brainStoryStatus" style="font-size:11.5px; color:var(--cyan-400);"></span>
+              </div>
+            </div>
           </div>
 
           <!-- MODULE 2: TRẠNG THÁI TƯ DUY & HÀNH ĐỘNG CỦA BỘ NÃO AI -->
@@ -377,6 +393,8 @@
                 </div>
                 <div class="pro-kpi-grid" id="brProKpiGrid"></div>
               </div>
+
+              <div class="brain-ai-advice" id="brTrackingSummary" style="display:none; font-size:11.5px; line-height:1.5;"></div>
 
               <div class="brain-storyboard-wrap" id="brFrameReadingWrap" style="display:none;">
                 <div class="control-label" style="margin-bottom:6px;">
