@@ -12,6 +12,7 @@ const {
   extractRefinementFrames,
   extractAudioMp3
 } = require('./mediaProbe');
+const { generateHookDirectorPlan, buildHookRenderDirective } = require('./hookDirector');
 
 const FLASH_LITE_MODEL = 'gemini-3.5-flash-lite';
 const FLASH_PLANNER_MODEL = 'gemini-3.5-flash';
@@ -941,6 +942,67 @@ function selectStage1Candidates(candidates, maxOut = 15) {
   return picked.sort((a, b) => a.ts - b.ts).slice(0, maxOut);
 }
 
+async function enrichPlanWithHookDirector({
+  planObj,
+  sourceLabel,
+  probe,
+  candidatePool = [],
+  stage1Summary = null,
+  isImage = false,
+  cleanTitle = '',
+  videoGoal = 'auto',
+  textStyle = 'auto',
+  dataDir = path.join(__dirname, 'data'),
+  enableHookDirector = true
+}) {
+  if (!isImage && enableHookDirector !== false) {
+    try {
+      const hd = await generateHookDirectorPlan({
+        probe,
+        candidateFrames: candidatePool,
+        coreEntity: planObj.coreEntity || '',
+        detectedSubject: planObj.detectedSubject || '',
+        spokenSegments: planObj.segments || [],
+        userTitle: cleanTitle,
+        category: planObj.category || 'general',
+        videoGoal,
+        textStyle,
+        handProductMoments: Array.isArray(stage1Summary?.handProductMoments) ? stage1Summary.handProductMoments : [],
+        productVariants: Array.isArray(stage1Summary?.productVariants) ? stage1Summary.productVariants : [],
+        subjectTrack: planObj.subjectFocusTrack || [],
+        dataDir
+      });
+      planObj.hookDirector = hd;
+      planObj.hookLeadDirective = buildHookRenderDirective(hd.selectedHook, probe.durationSec);
+      if (!cleanTitle && hd.selectedHook && !hd.fallbackUsed && hd.selectedHook.hookText) {
+        planObj.hookTitle = hd.selectedHook.hookText;
+      }
+    } catch (_) {
+      planObj.hookDirector = null;
+      planObj.hookLeadDirective = buildHookRenderDirective(null, probe.durationSec);
+    }
+  } else {
+    planObj.hookDirector = null;
+    planObj.hookLeadDirective = buildHookRenderDirective(null, probe.durationSec);
+  }
+
+  planObj.timestampedEditPlan = {
+    planId: `EDITPLAN_${Date.now()}`,
+    createdAt: new Date().toISOString(),
+    source: sourceLabel,
+    subject: planObj.coreEntity || planObj.detectedSubject || '',
+    durationSec: probe?.durationSec || 0,
+    recommendedRatio: planObj.recommendedRatio,
+    textStyle: planObj.hookDirector?.textDirector?.activeTextStyle?.id || textStyle || 'review',
+    subTheme: planObj.subTheme,
+    selectedHookId: planObj.hookDirector?.selectedHookId || 'natural_original',
+    hookLeadDirective: planObj.hookLeadDirective,
+    narrativeChapters: planObj.narrativeChapters || [],
+    storyboard: planObj.storyboard || {}
+  };
+  return planObj;
+}
+
 /**
  * Multimodal AI Brain Director: two-stage dense sampling (Flash-Lite filter + Flash Planner),
  * object/face/product tracking, product reference frame capture, and CapCut Storyboard planning.
@@ -954,6 +1016,9 @@ async function measureAndPlanWithBrain({
   videoTitle = '',
   videoGoal = 'auto',
   brollPolicy = 'allow_ai_stock',
+  textStyle = 'auto',
+  dataDir = path.join(__dirname, 'data'),
+  enableHookDirector = true,
   photoPrompt = '',
   photoDurationSec = 10,
   photoCameraMove = 'auto'
@@ -1749,6 +1814,20 @@ async function measureAndPlanWithBrain({
         geminiPlan.videoGoal = videoGoal;
         geminiPlan.brollPolicy = brollPolicy;
 
+        await enrichPlanWithHookDirector({
+          planObj: geminiPlan,
+          sourceLabel: `gemini:${model}`,
+          probe,
+          candidatePool,
+          stage1Summary,
+          isImage,
+          cleanTitle,
+          videoGoal,
+          textStyle,
+          dataDir,
+          enableHookDirector
+        });
+
         return {
           probe,
           silenceInfo,
@@ -1778,6 +1857,19 @@ async function measureAndPlanWithBrain({
   fbPlan.productRefFramePath = productRefFramePath;
   fbPlan.samplingStats.candidateFramesCount = candidatePool.length;
   fbPlan.samplingStats.sentFramesCount = frames.length;
+  await enrichPlanWithHookDirector({
+    planObj: fbPlan,
+    sourceLabel: 'heuristic_fallback',
+    probe,
+    candidatePool,
+    stage1Summary,
+    isImage,
+    cleanTitle,
+    videoGoal,
+    textStyle,
+    dataDir,
+    enableHookDirector
+  });
   return {
     probe,
     silenceInfo,

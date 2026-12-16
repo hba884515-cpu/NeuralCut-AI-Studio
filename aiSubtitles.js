@@ -408,6 +408,8 @@ function buildAssSubtitleFile({
   subjectTrack = [],
   hookText = '',
   hookDurationSec = 0,
+  hookKeywords = [],
+  hookSafePlacement = null,
   watermarkText = '',
   theme = 'viral_highlight',
   subtitlePosition = 'bottom',
@@ -417,7 +419,7 @@ function buildAssSubtitleFile({
   const styleCfg = SUB_THEMES[theme] || SUB_THEMES.viral_highlight;
   const minDim = Math.min(width, height);
   const subFontSize = Math.round(minDim * 0.050 * (styleCfg.fontScale || 1.0));
-  const hookFontSize = Math.round(minDim * 0.046);
+  const hookFontSize = Math.round(minDim * 0.048);
   const calloutTopSize = Math.round(minDim * 0.034);
   const calloutGoldSize = Math.round(minDim * 0.052);
   const labelBadgeSize = Math.round(minDim * 0.034);
@@ -431,7 +433,8 @@ function buildAssSubtitleFile({
     subtitlePosition === 'middle' || subtitlePosition === 'center'
       ? 0
       : Math.round(height * (isPortrait ? 0.21 : 0.09));
-  const hookMarginV = Math.round(height * (isPortrait ? 0.10 : 0.07));
+  const isUpperSafe = hookSafePlacement && hookSafePlacement.region === 'upper_safe';
+  const hookMarginV = Math.round(height * (isUpperSafe ? (isPortrait ? 0.065 : 0.045) : (isPortrait ? 0.105 : 0.075)));
   const calloutMarginV = Math.round(height * (isPortrait ? 0.17 : 0.14));
   const wmMarginV = Math.round(height * (isPortrait ? 0.045 : 0.032));
   const stickerMarginV = Math.round(height * (isPortrait ? 0.045 : 0.034));
@@ -475,9 +478,11 @@ function buildAssSubtitleFile({
       ? '{\\fad(120,100)}'
       : '{\\fad(80,70)\\fscx96\\fscy96\\t(0,110,\\fscx100\\fscy100)}';
 
-  if (hookText && hookText.trim()) {
-    const wrappedHook = wrapEditorialText(hookText.trim(), 26);
-    lines.push(`Dialogue: 3,0:00:00.00,${hookEndStr},HookStyle,,0,0,0,,${hookAnim}{\\c&H0036D6FF&}${escapeAssText(wrappedHook)}`);
+  const hasHookShown = Boolean(hookText && hookText.trim());
+  if (hasHookShown) {
+    const wrappedHook = wrapEditorialText(hookText.trim(), 24);
+    const richHook = formatHighlightedSubText(wrappedHook, hookKeywords, '&H00FFFFFF', '&H0036D6FF');
+    lines.push(`Dialogue: 3,0:00:00.00,${hookEndStr},HookStyle,,0,0,0,,${hookAnim}${richHook}`);
   }
   if (stickerBadge && stickerBadge !== 'none' && STICKER_PRESETS[stickerBadge]) {
     const stickerAnim = '{\\fad(200,180)}';
@@ -491,8 +496,10 @@ function buildAssSubtitleFile({
   if (Array.isArray(variantLabels)) {
     for (const vl of variantLabels) {
       if (!vl || !vl.label) continue;
-      const stSec = Math.max(0, Number(vl.startSec) || 0);
+      let stSec = Math.max(0, Number(vl.startSec) || 0);
+      if (hasHookShown && stSec < hookEndSec) stSec = hookEndSec;
       const enSec = Math.min(durationSec, Math.max(stSec + 1.0, Number(vl.endSec) || stSec + 2.5));
+      if (enSec - stSec < 0.8) continue;
       const st = formatAssTime(stSec);
       const en = formatAssTime(enSec);
       const badgeAnim = '{\\fad(140,140)\\fscx92\\fscy92\\t(0,160,\\fscx100\\fscy100)}';
@@ -509,8 +516,10 @@ function buildAssSubtitleFile({
       const top = escapeAssText(wrapEditorialText(co.topLine || '', 26));
       const gold = escapeAssText(wrapEditorialText(co.goldHighlight || '', 22));
       if (!top && !gold) continue;
-      const stSec = Math.max(0, Number(co.startSec) || 0);
+      let stSec = Math.max(0, Number(co.startSec) || 0);
+      if (hasHookShown && stSec < hookEndSec) stSec = hookEndSec;
       const enSec = Math.min(durationSec, Math.max(stSec + 1.0, Number(co.endSec) || stSec + 2.2));
+      if (enSec - stSec < 0.8) continue;
       const st = formatAssTime(stSec);
       const en = formatAssTime(enSec);
       const body = top && gold

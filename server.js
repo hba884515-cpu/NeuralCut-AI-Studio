@@ -12,6 +12,9 @@ const { ensureBuiltInSfx } = require('./sfxEngine');
 const { runAutoEditJob } = require('./videoRenderer');
 const { runOutputQC } = require('./qcInspector');
 const { assembleMultiClipStory } = require('./storyDirector');
+const { generateHookDirectorPlan, buildHookRenderDirective, loadAbTests, saveAbTestBatch, evaluateAbMetrics } = require('./hookDirector');
+const { TEXT_STYLES } = require('./textDirector');
+const { loadStyleLibrary, learnReferenceStyleBlueprint, recordHookFeedback, getLearnedHookPreferences } = require('./styleLearning');
 const { TREND_SOURCES, loadTemplateStore, scanAndGrowTemplates, addTemplateFromReferenceDna } = require('./templateScanner');
 const { COOKIE_NAME, SESSION_TTL_MS, getSessionFromRequest, loginUser, registerUser, logoutSession } = require('./authStore');
 
@@ -688,6 +691,7 @@ const server = http.createServer(async (req, res) => {
       const videoTitle = String(body.videoTitle || '').trim();
       const videoGoal = String(body.videoGoal || 'auto').trim();
       const brollPolicy = String(body.brollPolicy || 'allow_ai_stock').trim();
+      const textStyle = String(body.textStyle || 'auto').trim();
       const photoPrompt = String(body.photoPrompt || '').trim();
       const photoDurationSec = Math.max(6, Math.min(25, Number(body.photoDurationSec) || 10));
       const photoCameraMove = String(body.photoCameraMove || 'auto').trim();
@@ -703,6 +707,9 @@ const server = http.createServer(async (req, res) => {
           videoTitle,
           videoGoal,
           brollPolicy,
+          textStyle,
+          dataDir: DATA_DIR,
+          enableHookDirector: body.enableHookDirector !== false,
           photoPrompt,
           photoDurationSec,
           photoCameraMove
@@ -770,6 +777,241 @@ const server = http.createServer(async (req, res) => {
       } finally {
         try { fs.rmSync(tempDir, { recursive: true, force: true }); } catch (_) {}
       }
+    } catch (err) {
+      return sendJson(res, 400, { ok: false, error: err.message });
+    }
+  }
+
+  // ---------------- MODULE 5 & 7: STYLE LEARNING LIBRARY + A/B HOOK TESTING ----------------
+  if (pathname === '/api/brain/style-library' && req.method === 'GET') {
+    try {
+      const library = loadStyleLibrary(DATA_DIR);
+      const preferences = getLearnedHookPreferences(DATA_DIR);
+      return sendJson(res, 200, { ok: true, library, preferences, textStyles: Object.values(TEXT_STYLES) });
+    } catch (err) {
+      return sendJson(res, 400, { ok: false, error: err.message });
+    }
+  }
+
+  if (pathname === '/api/brain/style-library/learn' && req.method === 'POST') {
+    try {
+      const body = await readJsonBody(req);
+      let dnaPayload = { ...body };
+      const refFileName = body.inputName ? path.basename(String(body.inputName)) : '';
+      if (refFileName && fs.existsSync(path.join(UPLOADS_DIR, refFileName)) && !body.openingPattern) {
+        const tempDir = path.join(WORK_DIR, `LEARN_STYLE_${Date.now()}`);
+        try {
+          const dna = await analyzeReferenceStyle({ inputPath: path.join(UPLOADS_DIR, refFileName), workDir: tempDir });
+          dnaPayload = {
+            ...dnaPayload,
+            refSource: dnaPayload.refSource || `upload://${refFileName}`,
+            openingPattern: `${dna.directorMode || 'review_broll'}: ${dna.reasoning || 'Mở trực diện 2s bằng cảnh trọng tâm'}`,
+            transitionStyle: dna.transitionStyle || 'fade',
+            subtitleStyle: dna.subTheme || 'viral_highlight',
+            cutRhythmSec: Number(dna.avgCutSec) || 3.0
+          };
+        } finally {
+          try { fs.rmSync(tempDir, { recursive: true, force: true }); } catch (_) {}
+        }
+      }
+      const saved = learnReferenceStyleBlueprint(DATA_DIR, dnaPayload);
+      return sendJson(res, 200, { ok: true, ...saved, preferences: getLearnedHookPreferences(DATA_DIR) });
+    } catch (err) {
+      return sendJson(res, 400, { ok: false, error: err.message });
+    }
+  }
+
+  if (pathname === '/api/brain/hook-feedback' && req.method === 'POST') {
+    try {
+      const body = await readJsonBody(req);
+      const resFb = recordHookFeedback(DATA_DIR, body || {});
+      return sendJson(res, 200, resFb);
+    } catch (err) {
+      return sendJson(res, 400, { ok: false, error: err.message });
+    }
+  }
+
+  if (pathname === '/api/brain/hook-ab-tests' && req.method === 'GET') {
+    try {
+      return sendJson(res, 200, { ok: true, tests: loadAbTests(DATA_DIR) });
+    } catch (err) {
+      return sendJson(res, 400, { ok: false, error: err.message });
+    }
+  }
+
+  if (pathname === '/api/brain/hook-ab-evaluate' && req.method === 'POST') {
+    try {
+      const body = await readJsonBody(req);
+      const batch = evaluateAbMetrics(DATA_DIR, String(body.testId || ''), body.variantMetrics || {});
+      return sendJson(res, 200, { ok: true, batch });
+    } catch (err) {
+      return sendJson(res, 400, { ok: false, error: err.message });
+    }
+  }
+
+  if (pathname === '/api/brain/hook-ab-render' && req.method === 'POST') {
+    try {
+      const body = await readJsonBody(req, 5 * 1024 * 1024);
+      const inputName = path.basename(String(body.inputName || ''));
+      const inputPath = path.join(UPLOADS_DIR, inputName);
+      if (!inputName || !fs.existsSync(inputPath)) {
+        return sendJson(res, 400, { ok: false, error: 'Vui lòng chọn video nguồn trước khi tạo A/B Test Hook.' });
+      }
+      const reqVariants = Array.isArray(body.variantHooks) ? body.variantHooks.slice(0, 3) : [];
+      if (reqVariants.length < 2) {
+        return sendJson(res, 400, { ok: false, error: 'Cần ít nhất 2 phương án Hook để chạy A/B Test.' });
+      }
+
+      const jobId = `ABTEST_${Date.now()}_${Math.random().toString(36).slice(2, 5)}`;
+      const testId = `ab_${Date.now()}`;
+      const jobWorkDir = path.join(WORK_DIR, jobId);
+      const jobState = {
+        id: jobId,
+        type: 'hook_ab_test',
+        status: 'running',
+        brainPhase: 'vision',
+        progressPct: 5,
+        etaSec: null,
+        progressText: `🧪 Đang chuẩn bị A/B Test (${reqVariants.length} phiên bản Hook trên cùng thân video)...`,
+        logs: [`🧪 Khởi tạo chiến dịch A/B Test Hook cho ${inputName}...`],
+        result: null,
+        error: null,
+        createdAt: Date.now()
+      };
+      jobs.set(jobId, jobState);
+
+      (async () => {
+        await ensureBuiltInBgms(BGM_DIR);
+        await ensureBuiltInSfx(SFX_DIR);
+        const brainData = (body.planOverride && body.planOverride.storyboard)
+          ? { probe: await probeVideo(inputPath), plan: JSON.parse(JSON.stringify(body.planOverride)) }
+          : await measureAndPlanWithBrain({
+              inputPath,
+              workDir: path.join(jobWorkDir, 'measure'),
+              bgmDir: BGM_DIR,
+              directorMode: String(body.directorMode || 'auto'),
+              videoTitle: String(body.videoTitle || '').trim(),
+              videoGoal: String(body.videoGoal || 'auto').trim(),
+              brollPolicy: String(body.brollPolicy || 'authentic_only').trim(),
+              textStyle: String(body.textStyle || 'auto').trim(),
+              dataDir: DATA_DIR
+            });
+
+        const basePlan = brainData.plan;
+        const ratio = body.ratioMode && body.ratioMode !== 'auto' ? body.ratioMode : (basePlan.recommendedRatio || '9:16');
+        const bgmFile = basePlan.needsBgm === true && basePlan.bgmMood ? basePlan.bgmMood : '';
+        const bgmPath = bgmFile && fs.existsSync(path.join(BGM_DIR, bgmFile)) ? path.join(BGM_DIR, bgmFile) : '';
+        const renderedVariants = [];
+
+        for (let i = 0; i < reqVariants.length; i++) {
+          const vh = reqVariants[i];
+          const labelTag = String.fromCharCode(65 + i); // A, B, C
+          const outName = `ab_${labelTag}_${path.parse(inputName).name.slice(0, 22)}_${Date.now()}.mp4`;
+          const outPath = path.join(OUTPUTS_DIR, outName);
+          const vWorkDir = path.join(jobWorkDir, `var_${labelTag}`);
+          const directive = buildHookRenderDirective(vh, brainData.probe.durationSec);
+
+          jobState.progressText = `🎬 Đang xuất bản Hook ${labelTag} (${vh.hookStyle || 'visual'}): "${(vh.hookText || '').slice(0, 42)}"...`;
+          jobState.progressPct = Math.min(92, Math.round(12 + (i / reqVariants.length) * 78));
+          jobState.logs.push(jobState.progressText);
+
+          const resData = await runAutoEditJob({
+            inputPath,
+            outputPath: outPath,
+            workDir: vWorkDir,
+            ratio,
+            frameStyle: basePlan.frameStyle || 'blur_fit',
+            fastPreset: true,
+            autoCutSilence: true,
+            cutSegments: Array.isArray(basePlan.cutSegments) ? basePlan.cutSegments : [],
+            autoSceneBeat: !basePlan.hasSpeech,
+            transitionStyle: basePlan.transitionStyle || 'fade',
+            secondaryTransition: basePlan.secondaryTransition || 'none',
+            videoEffect: basePlan.videoEffect || 'none',
+            effectPreset: basePlan.effectPreset || 'warm',
+            autoSubtitles: (basePlan.segments || []).length > 0 || Boolean(basePlan.hasSpeech),
+            subSegmentsOverride: (basePlan.segments || []).length > 0 ? basePlan.segments : null,
+            subTheme: String(body.subtitleTheme && body.subtitleTheme !== 'auto' ? body.subtitleTheme : (basePlan.subTheme || 'viral_highlight')),
+            hookText: directive.hookText || '',
+            watermarkText: String(body.watermarkText || basePlan.watermarkText || '@NeuralCut.AI').trim(),
+            videoTitle: basePlan.videoTitle || basePlan.coreEntity || '',
+            coreEntity: basePlan.coreEntity || basePlan.detectedSubject || '',
+            bgmPath,
+            bgmVolume: basePlan.hasSpeech ? 0.09 : 0.16,
+            voiceVolume: 1.15,
+            storyboard: basePlan.storyboard || null,
+            variantLabels: Array.isArray(basePlan.variantLabels) ? basePlan.variantLabels : [],
+            hookLeadDirective: directive,
+            enableDirector: true,
+            enableBroll: basePlan.needsBroll !== false,
+            enablePunchIn: true,
+            enableSfx: true,
+            subjectTrack: Array.isArray(basePlan.subjectFocusTrack) ? basePlan.subjectFocusTrack : [],
+            productRefFramePath: basePlan.productRefFramePath || '',
+            brollPolicy: String(body.brollPolicy || 'authentic_only'),
+            sfxDir: SFX_DIR
+          });
+
+          const qc = await runOutputQC({
+            outputPath: outPath,
+            expectedRatio: ratio,
+            expectedAudio: Boolean(resData.origProbe?.hasAudio || bgmPath),
+            brollCount: resData.brollCount || 0,
+            subtitleCount: Array.isArray(resData.segments) ? resData.segments.length : 0,
+            segments: resData.segments || [],
+            storyboard: basePlan.storyboard || null,
+            brollSources: resData.brollSources || [],
+            subjectTrack: resData.subjectTrack || basePlan.subjectFocusTrack || [],
+            hasSpeech: Boolean(basePlan.hasSpeech),
+            usedBgm: Boolean(bgmPath),
+            transitionStyle: basePlan.transitionStyle || 'fade',
+            endingAudioFadeOut: true,
+            brollPolicy: String(body.brollPolicy || 'authentic_only')
+          });
+
+          renderedVariants.push({
+            id: vh.id || `var_${labelTag}`,
+            variantLabel: `Bản ${labelTag}`,
+            hookStyle: vh.hookStyle || 'visual',
+            styleLabel: vh.styleLabel || vh.hookStyle || 'Hook',
+            hookText: directive.hookText,
+            leadMode: directive.leadMode,
+            sourceStartSec: directive.sourceStartSec,
+            sourceEndSec: directive.sourceEndSec,
+            internalScore: vh.scoring?.internalScore || null,
+            outputName: outName,
+            outputUrl: `/outputs/${encodeURIComponent(outName)}`,
+            durationSec: resData.outputProbe?.durationSec || 0,
+            qcScore: qc.score,
+            aestheticScore: qc.aestheticScore,
+            qcPassed: qc.passed,
+            metrics: { retention1s: null, retention3s: null, avgWatchSec: null, completionRate: null }
+          });
+        }
+
+        const batch = saveAbTestBatch(DATA_DIR, {
+          id: testId,
+          inputName,
+          subject: basePlan.coreEntity || basePlan.detectedSubject || '',
+          baseDurationSec: brainData.probe.durationSec || 15,
+          ratio,
+          variants: renderedVariants,
+          evaluationSummary: 'Đã xuất xong các bản A/B Hook — nhập dữ liệu giữ chân (1s, 3s, TB, xem hết) sau khi đăng để đánh giá phong cách thắng cuộc.',
+          createdAt: new Date().toISOString()
+        });
+
+        jobState.progressPct = 100;
+        jobState.status = 'done';
+        jobState.brainPhase = 'done';
+        jobState.progressText = `✅ Hoàn tất ${renderedVariants.length} bản A/B Test Hook!`;
+        jobState.result = { testId, batch };
+      })().catch((err) => {
+        jobState.status = 'error';
+        jobState.error = err.message || 'Lỗi tạo A/B Test Hook';
+        jobState.logs.push(`❌ ${jobState.error}`);
+      });
+
+      return sendJson(res, 200, { ok: true, jobId, testId });
     } catch (err) {
       return sendJson(res, 400, { ok: false, error: err.message });
     }
@@ -977,6 +1219,7 @@ const server = http.createServer(async (req, res) => {
       const reqVideoTitle = String(body.videoTitle || '').trim();
       const reqVideoGoal = String(body.videoGoal || 'auto').trim();
       const reqBrollPolicy = String(body.brollPolicy || 'allow_ai_stock').trim();
+      const reqTextStyle = String(body.textStyle || 'auto').trim();
       const reqMediaMode = String(body.mediaMode || 'auto');
       const reqPhotoPrompt = String(body.photoPrompt || '').trim();
       const reqPhotoDurationSec = Math.max(6, Math.min(25, Number(body.photoDurationSec) || 10));
@@ -1010,6 +1253,9 @@ const server = http.createServer(async (req, res) => {
             videoTitle: reqVideoTitle,
             videoGoal: reqVideoGoal,
             brollPolicy: reqBrollPolicy,
+            textStyle: reqTextStyle,
+            dataDir: DATA_DIR,
+            enableHookDirector: body.enableHookDirector !== false,
             photoPrompt: reqPhotoPrompt,
             photoDurationSec: reqPhotoDurationSec,
             photoCameraMove: reqPhotoCameraMove
@@ -1117,7 +1363,25 @@ const server = http.createServer(async (req, res) => {
 
         const resolvedTitle = reqVideoTitle || plan.videoTitle || plan.detectedSubject || '';
         const resolvedEntity = plan.coreEntity || resolvedTitle;
-        const resolvedHook = String(body.hookText || reqVideoTitle || (tplOv && tplOv.hookText) || plan.hookTitle || '').trim();
+        let resolvedHookDirective = plan.hookLeadDirective || null;
+        if (body.hookLeadOverride && typeof body.hookLeadOverride === 'object') {
+          resolvedHookDirective = buildHookRenderDirective(body.hookLeadOverride, brainData.probe?.durationSec || 15);
+        } else if (body.selectedHookId && plan.hookDirector && Array.isArray(plan.hookDirector.options)) {
+          if (body.selectedHookId === 'natural_original') {
+            resolvedHookDirective = buildHookRenderDirective(null, brainData.probe?.durationSec || 15);
+          } else {
+            const matchedOpt = plan.hookDirector.options.find((o) => o.id === body.selectedHookId);
+            if (matchedOpt) resolvedHookDirective = buildHookRenderDirective(matchedOpt, brainData.probe?.durationSec || 15);
+          }
+        }
+        const resolvedHook = String(
+          body.hookText ||
+          (resolvedHookDirective && resolvedHookDirective.hookText) ||
+          reqVideoTitle ||
+          (tplOv && tplOv.hookText) ||
+          plan.hookTitle ||
+          ''
+        ).trim();
 
         const reqSubTheme = String(body.subtitleTheme || 'auto').trim();
         if (reqSubTheme && reqSubTheme !== 'auto') plan.subTheme = reqSubTheme;
@@ -1162,6 +1426,7 @@ const server = http.createServer(async (req, res) => {
           voiceoverPath,
           storyboard: plan.storyboard || null,
           variantLabels: Array.isArray(plan.variantLabels) ? plan.variantLabels : [],
+          hookLeadDirective: resolvedHookDirective,
           enableDirector: body.enableDirector !== false,
           enableBroll: body.enableBroll !== false && (plan.needsBroll !== false || body.enableBroll === true || isInputImage),
           enablePunchIn: body.enablePunchIn !== false,

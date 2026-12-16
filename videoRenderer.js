@@ -655,6 +655,7 @@ async function runAutoEditJob(options = {}, onProgress = () => {}) {
     userBrollPaths = [],
     subjectTrack = [],
     variantLabels = [],
+    hookLeadDirective = null,
     productRefFramePath = '',
     brollPolicy = 'allow_ai_stock',
     sfxDir = path.join(__dirname, 'sfx')
@@ -951,10 +952,42 @@ async function runAutoEditJob(options = {}, onProgress = () => {}) {
     ? activeStoryboard.keywordCallouts
     : [];
 
+  const bodyDurSec = Math.max(1, Number(clipProbe.durationSec) || 6);
+  const hookXfade = Math.min(0.28, xfadeDur);
+  const canUseHookLead = Boolean(
+    !isStaticImage &&
+    hookLeadDirective &&
+    hookLeadDirective.leadMode === 'prepend_visual_hook' &&
+    bodyDurSec >= 7
+  );
+  const hookDur = canUseHookLead ? Math.max(1.8, Math.min(2.8, Number(hookLeadDirective.durationSec) || 2.2)) : 0;
+  const rawHookSrcStart = canUseHookLead ? remapTs(hookLeadDirective.sourceStartSec) : 0;
+  const hookSrcStart = canUseHookLead ? +Math.max(0.2, Math.min(Math.max(0.2, bodyDurSec - hookDur), rawHookSrcStart)).toFixed(3) : 0;
+  const hookSrcEnd = canUseHookLead ? +Math.min(bodyDurSec, hookSrcStart + hookDur).toFixed(3) : 0;
+  const hasHookLead = Boolean(canUseHookLead && hookSrcEnd - hookSrcStart >= 1.5);
+  const hookOffset = hasHookLead ? +Math.max(0.5, hookDur - hookXfade).toFixed(3) : 0;
+
+  if (!finalHook && hookLeadDirective && hookLeadDirective.hookText) {
+    finalHook = String(hookLeadDirective.hookText).trim();
+  }
+
+  const assSegments = hasHookLead
+    ? segments.map((s) => ({ ...s, startSec: +(s.startSec + hookOffset).toFixed(2), endSec: +(s.endSec + hookOffset).toFixed(2) }))
+    : segments;
+  const assCallouts = hasHookLead
+    ? keywordCallouts.map((c) => ({ ...c, startSec: +(c.startSec + hookOffset).toFixed(2), endSec: +(c.endSec + hookOffset).toFixed(2) }))
+    : keywordCallouts;
+  const assVariantLabels = hasHookLead
+    ? normalizedVariantLabels.map((v) => ({ ...v, startSec: +(v.startSec + hookOffset).toFixed(2), endSec: +(v.endSec + hookOffset).toFixed(2) }))
+    : normalizedVariantLabels;
+  const hookDisplayDur = hookLeadDirective?.durationSec
+    ? Math.max(2.0, Math.min(3.4, Number(hookLeadDirective.durationSec) + 0.35))
+    : 3.2;
+
   const hasAssOverlay = Boolean(
-    segments.length > 0 ||
-    keywordCallouts.length > 0 ||
-    normalizedVariantLabels.length > 0 ||
+    assSegments.length > 0 ||
+    assCallouts.length > 0 ||
+    assVariantLabels.length > 0 ||
     finalHook ||
     (watermarkText && watermarkText.trim()) ||
     (stickerBadge && stickerBadge !== 'none')
@@ -964,12 +997,15 @@ async function runAutoEditJob(options = {}, onProgress = () => {}) {
     const assContent = buildAssSubtitleFile({
       width: W,
       height: H,
-      durationSec: clipProbe.durationSec,
-      segments,
-      callouts: keywordCallouts,
-      variantLabels: normalizedVariantLabels,
+      durationSec: bodyDurSec + hookOffset,
+      segments: assSegments,
+      callouts: assCallouts,
+      variantLabels: assVariantLabels,
       subjectTrack: normalizedTrack,
       hookText: finalHook,
+      hookDurationSec: hookDisplayDur,
+      hookKeywords: Array.isArray(hookLeadDirective?.keywords) ? hookLeadDirective.keywords : [],
+      hookSafePlacement: hookLeadDirective?.safePlacement || null,
       watermarkText: watermarkText ? watermarkText.trim() : '',
       theme: subTheme,
       subtitlePosition,
@@ -1025,6 +1061,21 @@ async function runAutoEditJob(options = {}, onProgress = () => {}) {
   const args = ['-y', '-i', clipPath];
   let nextIdx = 1;
 
+  const bodyBaseLabel = hasHookLead ? 'vbase_body' : 'vbase';
+  if (hasHookLead) {
+    const hScale = Math.max(0.58, Math.min(0.92, Number(hookLeadDirective.cropScale) || 0.78));
+    const hCw = Math.max(64, Math.round((W * hScale) / 2) * 2);
+    const hCh = Math.max(64, Math.round((H * hScale) / 2) * 2);
+    const hFx = Math.max(0.15, Math.min(0.85, Number(hookLeadDirective.focusCx) || 0.5));
+    const hFy = Math.max(0.15, Math.min(0.85, Number(hookLeadDirective.focusCy) || 0.48));
+    const hCx = Math.max(0, Math.min(W - hCw, Math.round(W * hFx - hCw / 2)));
+    const hCy = Math.max(0, Math.min(H - hCh, Math.round(H * hFy - hCh / 2)));
+    vFilters.push(
+      `[vbase]split=2[vbase_hook][vbase_body]`,
+      `[vbase_hook]trim=start=${hookSrcStart}:end=${hookSrcEnd},setpts=PTS-STARTPTS,crop=w=${hCw}:h=${hCh}:x=${hCx}:y=${hCy},scale=${W}:${H}:flags=fast_bilinear,fps=${safeFps},setsar=1,format=yuv420p[hookseg]`
+    );
+  }
+
   // Compose Director Multi-Scene Timeline (Main <-> B-Roll <-> PiP <-> Punch-In <-> Logo EndCard)
   const useMultiChunkDirector = hasDirectorPlan && (directorChunks.length >= 2 || Boolean(logoEndCardPath));
   if (useMultiChunkDirector) {
@@ -1035,9 +1086,9 @@ async function runAutoEditJob(options = {}, onProgress = () => {}) {
 
     const splitLabels = mainNeededIndices.map((idx) => `[ms${idx}]`).join('');
     if (mainNeededIndices.length === 1) {
-      vFilters.push(`[vbase]copy[ms${mainNeededIndices[0]}]`);
+      vFilters.push(`[${bodyBaseLabel}]copy[ms${mainNeededIndices[0]}]`);
     } else if (mainNeededIndices.length > 1) {
-      vFilters.push(`[vbase]split=${mainNeededIndices.length}${splitLabels}`);
+      vFilters.push(`[${bodyBaseLabel}]split=${mainNeededIndices.length}${splitLabels}`);
     }
 
     const totalClipDur = Number(clipProbe.durationSec) || 6;
@@ -1087,8 +1138,9 @@ async function runAutoEditJob(options = {}, onProgress = () => {}) {
       }
     }
 
+    const bodyColorLabel = hasHookLead ? 'vcolor_body' : 'vcolor';
     if (directorChunks.length === 1 && !logoEndCardPath) {
-      vFilters.push('[seg0]copy[vcolor]');
+      vFilters.push(`[seg0]copy[${bodyColorLabel}]`);
     } else {
       let prevLabel = 'seg0';
       let accDur = segDurs[0];
@@ -1100,7 +1152,7 @@ async function runAutoEditJob(options = {}, onProgress = () => {}) {
         const mapped = TRANSITION_MAP[reqTrans] || TRANSITION_MAP[transitionStyle] || TRANSITION_MAP.fade;
         const nextLabel = `seg${i}`;
         const isLastBeforeLogo = i === directorChunks.length - 1 && !logoEndCardPath;
-        const outLabel = isLastBeforeLogo ? 'vcolor' : `vx${i}`;
+        const outLabel = isLastBeforeLogo ? bodyColorLabel : `vx${i}`;
         const offset = Math.max(0.1, +(accDur - xfadeDur).toFixed(3));
         vFilters.push(`[${prevLabel}][${nextLabel}]xfade=transition=${mapped.xfade}:duration=${xfadeDur.toFixed(2)}:offset=${offset}[${outLabel}]`);
         prevLabel = outLabel;
@@ -1112,11 +1164,18 @@ async function runAutoEditJob(options = {}, onProgress = () => {}) {
         args.push('-i', logoEndCardPath);
         vFilters.push(`[${lIdx}:v]fps=${safeFps},setsar=1,format=yuv420p[seglogo]`);
         const logoOffset = Math.max(0.3, +(accDur - xfadeDur).toFixed(3));
-        vFilters.push(`[${prevLabel}][seglogo]xfade=transition=fadewhite:duration=${xfadeDur.toFixed(2)}:offset=${logoOffset}[vcolor]`);
+        vFilters.push(`[${prevLabel}][seglogo]xfade=transition=fadewhite:duration=${xfadeDur.toFixed(2)}:offset=${logoOffset}[${bodyColorLabel}]`);
       }
     }
   } else {
-    vFilters.push('[vbase]copy[vcolor]');
+    const bodyColorLabel = hasHookLead ? 'vcolor_body' : 'vcolor';
+    vFilters.push(`[${bodyBaseLabel}]copy[${bodyColorLabel}]`);
+  }
+
+  if (hasHookLead) {
+    const reqHookTrans = hookLeadDirective?.continuity?.transitionToMain || 'fade';
+    const mappedHookTrans = TRANSITION_MAP[reqHookTrans] || TRANSITION_MAP.fade;
+    vFilters.push(`[hookseg][vcolor_body]xfade=transition=${mappedHookTrans.xfade}:duration=${hookXfade.toFixed(2)}:offset=${hookOffset}[vcolor]`);
   }
 
   appendVideoEffectStage(vFilters, videoEffect, W, H);
@@ -1144,62 +1203,63 @@ async function runAutoEditJob(options = {}, onProgress = () => {}) {
 
   const safeBgmVol = Math.min(0.8, Math.max(0.02, Number(bgmVolume) || 0.14));
   const safeVoiceVol = Math.min(2.0, Math.max(0.1, Number(voiceVolume) || 1.05));
-  const durCap = Math.max(1, clipProbe.durationSec).toFixed(2);
-  const fadeOutSt = Math.max(0.2, Number(durCap) - 0.75).toFixed(2);
+  const bodyAudioTrim = Math.max(1, bodyDurSec).toFixed(2);
+  const durCap = +(Math.max(1, bodyDurSec) + hookOffset).toFixed(2);
+  const fadeOutSt = Math.max(0.2, durCap - 0.75).toFixed(2);
+  const hookDelayMs = hasHookLead ? Math.max(10, Math.round(hookOffset * 1000)) : 0;
+  const hookDelayFilter = hookDelayMs > 0 ? `,adelay=${hookDelayMs}|${hookDelayMs}` : '';
 
   const audioLabels = [];
   const speechBusInputs = [];
   if (clipProbe.hasAudio) {
     const origVol = hasVoiceover ? Math.min(0.45, safeVoiceVol * 0.35) : safeVoiceVol;
-    vFilters.push(`[0:a]aresample=44100,aformat=channel_layouts=stereo,volume=${origVol.toFixed(2)},atrim=0:${durCap},asetpts=PTS-STARTPTS[va]`);
+    vFilters.push(`[0:a]aresample=44100,aformat=channel_layouts=stereo,volume=${origVol.toFixed(2)},atrim=0:${bodyAudioTrim},asetpts=PTS-STARTPTS${hookDelayFilter}[va]`);
     audioLabels.push('[va]');
     speechBusInputs.push('[va]');
   }
   if (hasVoiceover) {
-    vFilters.push(`[${voiceoverIdx}:a]aresample=44100,aformat=channel_layouts=stereo,volume=1.35,atrim=0:${durCap},asetpts=PTS-STARTPTS[voa]`);
+    vFilters.push(`[${voiceoverIdx}:a]aresample=44100,aformat=channel_layouts=stereo,volume=1.35,atrim=0:${bodyAudioTrim},asetpts=PTS-STARTPTS${hookDelayFilter}[voa]`);
     audioLabels.push('[voa]');
     speechBusInputs.push('[voa]');
   }
   if (hasBgm) {
     if (speechBusInputs.length > 0) {
       if (speechBusInputs.length === 1) {
-        const spTag = speechBusInputs[0].replace(/[\[\]]/g, '');
         vFilters.pop();
         const prevRule = speechBusInputs[0] === '[va]'
-          ? `[0:a]aresample=44100,aformat=channel_layouts=stereo,volume=${(hasVoiceover ? Math.min(0.45, safeVoiceVol * 0.35) : safeVoiceVol).toFixed(2)},atrim=0:${durCap},asetpts=PTS-STARTPTS,asplit=2[va][sp_sc]`
-          : `[${voiceoverIdx}:a]aresample=44100,aformat=channel_layouts=stereo,volume=1.35,atrim=0:${durCap},asetpts=PTS-STARTPTS,asplit=2[voa][sp_sc]`;
+          ? `[0:a]aresample=44100,aformat=channel_layouts=stereo,volume=${(hasVoiceover ? Math.min(0.45, safeVoiceVol * 0.35) : safeVoiceVol).toFixed(2)},atrim=0:${bodyAudioTrim},asetpts=PTS-STARTPTS${hookDelayFilter},asplit=2[va][sp_sc]`
+          : `[${voiceoverIdx}:a]aresample=44100,aformat=channel_layouts=stereo,volume=1.35,atrim=0:${bodyAudioTrim},asetpts=PTS-STARTPTS${hookDelayFilter},asplit=2[voa][sp_sc]`;
         vFilters.push(prevRule);
-        void spTag;
       } else {
-        vFilters.push(`${speechBusInputs.join('')}amix=inputs=2:duration=longest:normalize=0[sp_tmp]`);
-        // Rebind va & voa into final mix while feeding sp_sc -> instead simpler: split directly from [sp_tmp]
-        // Actually amix consumes [va][voa], so replace audioLabels with [sp_mix] and use [sp_sc] for ducking
         audioLabels.length = 0;
-        vFilters[vFilters.length - 1] = `${speechBusInputs.join('')}amix=inputs=2:duration=longest:normalize=0,asplit=2[sp_mix][sp_sc]`;
+        vFilters.push(`${speechBusInputs.join('')}amix=inputs=2:duration=longest:normalize=0,asplit=2[sp_mix][sp_sc]`);
         audioLabels.push('[sp_mix]');
       }
       vFilters.push(
-        `[${bgmIdx}:a]aresample=44100,aformat=channel_layouts=stereo,volume=${safeBgmVol.toFixed(2)},atrim=0:${durCap},asetpts=PTS-STARTPTS,afade=t=in:st=0:d=0.55,afade=t=out:st=${fadeOutSt}:d=0.70[ma_raw]`,
+        `[${bgmIdx}:a]aresample=44100,aformat=channel_layouts=stereo,volume=${safeBgmVol.toFixed(2)},atrim=0:${durCap.toFixed(2)},asetpts=PTS-STARTPTS,afade=t=in:st=0:d=0.55,afade=t=out:st=${fadeOutSt}:d=0.70[ma_raw]`,
         `[ma_raw][sp_sc]sidechaincompress=threshold=0.03:ratio=4.5:attack=60:release=400[ma]`
       );
       audioLabels.push('[ma]');
     } else {
-      vFilters.push(`[${bgmIdx}:a]aresample=44100,aformat=channel_layouts=stereo,volume=${safeBgmVol.toFixed(2)},atrim=0:${durCap},asetpts=PTS-STARTPTS,afade=t=in:st=0:d=0.55,afade=t=out:st=${fadeOutSt}:d=0.70[ma]`);
+      vFilters.push(`[${bgmIdx}:a]aresample=44100,aformat=channel_layouts=stereo,volume=${safeBgmVol.toFixed(2)},atrim=0:${durCap.toFixed(2)},asetpts=PTS-STARTPTS,afade=t=in:st=0:d=0.55,afade=t=out:st=${fadeOutSt}:d=0.70[ma]`);
       audioLabels.push('[ma]');
     }
   }
 
-  // Mix Synchronized SFX cues via adelay (from remapped activeStoryboard)
-  const cuesSrc = (activeStoryboard && Array.isArray(activeStoryboard.sfxCues)) ? activeStoryboard.sfxCues : [];
-  if (enableSfx && hasDirectorPlan && cuesSrc.length > 0) {
+  // Mix Synchronized SFX cues via adelay (from remapped activeStoryboard + optional Visual Hook bridge cue)
+  const rawCuesSrc = (activeStoryboard && Array.isArray(activeStoryboard.sfxCues)) ? activeStoryboard.sfxCues : [];
+  const cuesSrc = hasHookLead
+    ? [{ type: 'whoosh', timeSec: Math.max(0.05, +(hookOffset - 0.08).toFixed(2)) }, ...rawCuesSrc.map((c) => ({ ...c, timeSec: +(Number(c.timeSec || 0) + hookOffset).toFixed(2) }))]
+    : rawCuesSrc;
+  if (enableSfx && (hasDirectorPlan || hasHookLead) && cuesSrc.length > 0) {
     const sfxMap = await ensureBuiltInSfx(sfxDir);
     const validCues = cuesSrc
-      .filter((c) => c && sfxMap[c.type] && c.timeSec >= 0 && c.timeSec < clipProbe.durationSec - 0.15)
+      .filter((c) => c && sfxMap[c.type] && c.timeSec >= 0 && c.timeSec < durCap - 0.15)
       .slice(0, 7);
 
     if (validCues.length > 0) {
       if (audioLabels.length === 0) {
-        vFilters.push(`anullsrc=r=44100:cl=stereo,atrim=0:${durCap}[abase]`);
+        vFilters.push(`anullsrc=r=44100:cl=stereo,atrim=0:${durCap.toFixed(2)}[abase]`);
         audioLabels.push('[abase]');
       }
       validCues.forEach((cue, j) => {
@@ -1212,12 +1272,13 @@ async function runAutoEditJob(options = {}, onProgress = () => {}) {
     }
   }
 
-  const finalAudioDur = logoEndCardPath ? (Number(durCap) + 1.06).toFixed(2) : durCap;
+  const durCapStr = durCap.toFixed(2);
+  const finalAudioDur = logoEndCardPath ? (durCap + 1.06).toFixed(2) : durCapStr;
   const fadeStartSec = Math.max(0.2, +(Number(finalAudioDur) - 0.32).toFixed(2));
   const audioPolish = ',acompressor=threshold=-16dB:ratio=2.4:attack=8:release=120,alimiter=limit=0.92:attack=5:release=60';
   const padTail = logoEndCardPath
     ? `${audioPolish},apad=pad_dur=1.20,atrim=0:${finalAudioDur},afade=t=out:st=${fadeStartSec}:d=0.30`
-    : `${audioPolish},atrim=0:${durCap},afade=t=out:st=${fadeStartSec}:d=0.30`;
+    : `${audioPolish},atrim=0:${durCapStr},afade=t=out:st=${fadeStartSec}:d=0.30`;
 
   if (audioLabels.length >= 2) {
     vFilters.push(`${audioLabels.join('')}amix=inputs=${audioLabels.length}:duration=first:normalize=0${padTail}[aout]`);
@@ -1261,12 +1322,14 @@ async function runAutoEditJob(options = {}, onProgress = () => {}) {
     silenceInfo,
     hookTitle: finalHook,
     socialCaption: generatedCaption,
-    segments,
+    segments: assSegments,
     aiWarning,
     brollCount: brollClips.length,
     brollSources,
     subjectTrack: normalizedTrack,
     usedBgm: hasBgm,
+    hookLeadApplied: hasHookLead,
+    hookLeadOffsetSec: hookOffset,
     endingAudioFadeOut: true
   };
 }

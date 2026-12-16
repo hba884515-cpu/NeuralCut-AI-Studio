@@ -4220,6 +4220,10 @@
         : '') + brNote;
     }
 
+    if (typeof renderHookDirectorPanel === 'function') {
+      renderHookDirectorPanel(plan);
+    }
+
     // Storyboard Breakdown
     const sb = plan.storyboard || {};
     const brollBeats = Array.isArray(sb.brollBeats) ? sb.brollBeats : [];
@@ -4615,11 +4619,12 @@
       const videoGoal = $('brainGoalSelect')?.value || 'auto';
       const brollPolicy = $('brainBrollPolicySelect')?.value || 'authentic_only';
       const subtitleTheme = $('brainSubThemeSelect')?.value || 'auto';
+      const textStyle = $('brainTextStyleSelect')?.value || 'auto';
       const photoPrompt = $('brainPhotoPromptInput')?.value.trim() || '';
       const photoDurationSec = Number($('brainPhotoDurationSelect')?.value) || 10;
       const photoCameraMove = $('brainPhotoCameraSelect')?.value || 'auto';
       const photoKey = `${state.brain.mediaMode || 'video'}|${photoPrompt}|${photoDurationSec}|${photoCameraMove}`;
-      const briefKey = `${videoGoal}|${brollPolicy}|${directorMode}|${subtitleTheme}`;
+      const briefKey = `${videoGoal}|${brollPolicy}|${directorMode}|${subtitleTheme}|${textStyle}`;
       const brollNames = getSelectedBrainBrollNames();
       const res = await api('/api/brain/measure', {
         method: 'POST',
@@ -4631,6 +4636,7 @@
           videoGoal,
           brollPolicy,
           subtitleTheme,
+          textStyle,
           mediaMode: state.brain.mediaMode || 'video',
           photoPrompt,
           photoDurationSec,
@@ -4710,10 +4716,11 @@
       const videoGoal = $('brainGoalSelect')?.value || 'auto';
       const brollPolicy = $('brainBrollPolicySelect')?.value || 'authentic_only';
       const subtitleTheme = $('brainSubThemeSelect')?.value || 'auto';
+      const textStyle = $('brainTextStyleSelect')?.value || 'auto';
       const photoPrompt = $('brainPhotoPromptInput')?.value.trim() || '';
       const photoCameraMove = $('brainPhotoCameraSelect')?.value || 'auto';
       const photoKey = `${state.brain.mediaMode || 'video'}|${photoPrompt}|${photoDurationSec}|${photoCameraMove}`;
-      const briefKey = `${videoGoal}|${brollPolicy}|${directorMode}|${subtitleTheme}`;
+      const briefKey = `${videoGoal}|${brollPolicy}|${directorMode}|${subtitleTheme}|${textStyle}`;
       const brollNames = getSelectedBrainBrollNames();
       const selTpl = state.brain.selectedTemplate;
       const canReusePlan = Boolean(
@@ -4731,6 +4738,9 @@
           videoGoal,
           brollPolicy,
           subtitleTheme,
+          textStyle,
+          selectedHookId: state.brain.selectedHookId || '',
+          hookLeadOverride: state.brain.hookLeadOverride || null,
           mediaMode: state.brain.mediaMode || 'video',
           photoPrompt,
           photoDurationSec,
@@ -4876,6 +4886,291 @@
     }
   }
 
+  // ==================== AI HOOK DIRECTOR & A/B & STYLE LEARNING UI ====================
+  function renderHookDirectorPanel(plan) {
+    const wrap = $('brHookDirectorWrap');
+    const listEl = $('brHookOptionsList');
+    if (!wrap || !listEl) return;
+    const hd = plan && plan.hookDirector;
+    if (!hd || !Array.isArray(hd.options) || hd.options.length === 0) {
+      wrap.style.display = 'none';
+      return;
+    }
+    wrap.style.display = 'block';
+    if ($('brHookAudienceBadge')) {
+      $('brHookAudienceBadge').textContent = `Khán giả: ${(hd.targetAudience || 'Tổng hợp').slice(0, 38)}`;
+    }
+    if ($('brHookDisclaimer')) {
+      $('brHookDisclaimer').textContent =
+        (hd.fallbackUsed ? '⚠️ Độ tin cậy hook thấp — khuyến nghị mở đầu tự nhiên từ video gốc. ' : '') +
+        (hd.rankingDisclaimer || '');
+    }
+
+    if (!state.brain.selectedHookId || !hd.options.some((o) => o.id === state.brain.selectedHookId)) {
+      state.brain.selectedHookId = hd.selectedHookId || hd.options[0].id;
+    }
+
+    const activeSubject = plan.coreEntity || plan.detectedSubject || '';
+    listEl.innerHTML = hd.options.map((opt, idx) => {
+      const isSelected = state.brain.selectedHookId === opt.id;
+      const sc = opt.scoring?.criteria || {};
+      const vh = opt.visualHook || {};
+      const br = opt.continuityBridge || {};
+      const visualBadge = opt.leadMode === 'prepend_visual_hook'
+        ? `🎬 Visual Hook: đưa cảnh ${Number(vh.sourceStartSec || 0).toFixed(1)}s–${Number(vh.sourceEndSec || 2.2).toFixed(1)}s lên đầu (Khớp ${Math.round((vh.visualMatchScore || 0.8) * 100)}%)`
+        : '🎯 Giữ cảnh mở đầu tự nhiên (0.0s)';
+
+      return `
+        <div class="hook-option-card ${isSelected ? 'is-selected' : ''}" data-hook-id="${escapeHtml(opt.id)}">
+          <div class="hook-card-head">
+            <div style="display:flex; gap:6px; align-items:center; flex-wrap:wrap;">
+              <button type="button" class="chip-btn ${isSelected ? 'active' : ''}" data-hook-select="${escapeHtml(opt.id)}" style="padding:3px 9px; font-size:11px;">
+                ${isSelected ? '✅ Đang chọn mở đầu này' : `Chọn phương án #${idx + 1}`}
+              </button>
+              <span class="badge badge-purple" style="font-size:10.5px;">${escapeHtml(opt.styleLabel || opt.hookStyle)}</span>
+            </div>
+            <span class="badge badge-cyan" style="font-size:10.5px;">Điểm nội bộ: ${escapeHtml(String(opt.scoring?.internalScore ?? '8.0'))}/10</span>
+          </div>
+          <input type="text" class="hook-copy-input" data-hook-input="${escapeHtml(opt.id)}" value="${escapeHtml(opt.hookText || '')}" />
+          <div style="font-size:11px; color:var(--cyan-400); line-height:1.4;">
+            ${escapeHtml(visualBadge)} • ${escapeHtml(vh.visualVerifyReason || opt.whySelected || '')}
+          </div>
+          <div style="font-size:11px; color:var(--text-secondary); line-height:1.4;">
+            🔗 <strong>Hook Continuity:</strong> ${escapeHtml(br.bridgeNote || 'Chuyển mượt vào phần nội dung chính')}
+          </div>
+          <div class="hook-score-row">
+            <div class="hook-score-pill"><span>Đúng ND</span><strong>${sc.contentRelevance ?? '-'}</strong></div>
+            <div class="hook-score-pill"><span>Tò mò</span><strong>${sc.curiosity ?? '-'}</strong></div>
+            <div class="hook-score-pill"><span>Hình ảnh</span><strong>${sc.visualImpact ?? '-'}</strong></div>
+            <div class="hook-score-pill"><span>Dễ hiểu</span><strong>${sc.clarity ?? '-'}</strong></div>
+            <div class="hook-score-pill"><span>Trung thực</span><strong>${sc.authenticity ?? '-'}</strong></div>
+            <div class="hook-score-pill"><span>Mạch nối</span><strong>${sc.transitionFit ?? '-'}</strong></div>
+          </div>
+          <div class="hook-feedback-row">
+            <button type="button" class="chip-btn" data-hook-fb="like" data-fb-id="${escapeHtml(opt.id)}">👍 Thích</button>
+            <button type="button" class="chip-btn" data-hook-fb="dislike" data-fb-id="${escapeHtml(opt.id)}">👎 Không thích</button>
+            <button type="button" class="chip-btn" data-hook-fb="set_default" data-fb-id="${escapeHtml(opt.id)}">⭐ Đặt mặc định</button>
+            <button type="button" class="chip-btn" data-hook-fb="save_favorite" data-fb-id="${escapeHtml(opt.id)}">💾 Lưu yêu thích</button>
+            <button type="button" class="chip-btn" data-hook-fb="edit_hook" data-fb-id="${escapeHtml(opt.id)}">✏️ Áp dụng câu vừa sửa</button>
+          </div>
+        </div>
+      `;
+    }).join('');
+
+    listEl.querySelectorAll('[data-hook-select]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const hid = btn.getAttribute('data-hook-select');
+        const matched = hd.options.find((o) => o.id === hid);
+        if (!matched) return;
+        state.brain.selectedHookId = hid;
+        const editedVal = listEl.querySelector(`[data-hook-input="${CSS.escape(hid)}"]`)?.value?.trim();
+        state.brain.hookLeadOverride = editedVal ? { ...matched, hookText: editedVal } : matched;
+        hd.selectedHookId = hid;
+        renderHookDirectorPanel(plan);
+        showToast(`Đã chọn mở đầu: "${(editedVal || matched.hookText).slice(0, 40)}"`);
+      });
+    });
+
+    listEl.querySelectorAll('[data-hook-fb]').forEach((btn) => {
+      btn.addEventListener('click', async () => {
+        const action = btn.getAttribute('data-hook-fb');
+        const hid = btn.getAttribute('data-fb-id');
+        const matched = hd.options.find((o) => o.id === hid);
+        if (!matched) return;
+        const editedVal = listEl.querySelector(`[data-hook-input="${CSS.escape(hid)}"]`)?.value?.trim() || matched.hookText;
+        matched.hookText = editedVal;
+        if (action === 'edit_hook' || action === 'set_default') {
+          state.brain.selectedHookId = hid;
+          state.brain.hookLeadOverride = { ...matched, hookText: editedVal };
+          if (action === 'edit_hook') renderHookDirectorPanel(plan);
+        }
+        try {
+          await api('/api/brain/hook-feedback', {
+            method: 'POST',
+            body: JSON.stringify({
+              action,
+              hookStyle: matched.hookStyle,
+              textStyle: matched.textStyle || $('brainTextStyleSelect')?.value || 'review',
+              hookText: matched.hookText,
+              editedHookText: editedVal,
+              subject: activeSubject
+            })
+          });
+          refreshStyleLibrarySummary();
+          const msgMap = {
+            like: 'Đã ghi nhận Thích — ưu tiên phong cách này ở các lần sau!',
+            dislike: 'Đã ghi nhận Không thích — giảm ưu tiên phong cách này.',
+            set_default: 'Đã đặt làm phong cách Hook mặc định!',
+            save_favorite: 'Đã lưu vào Thư viện Phong Cách Yêu Thích!',
+            edit_hook: 'Đã cập nhật câu Hook mới cho lần render này!'
+          };
+          showToast(msgMap[action] || 'Đã lưu phản hồi Hook!');
+        } catch (err) {
+          showToast(`Lỗi lưu phản hồi: ${err.message}`);
+        }
+      });
+    });
+
+    refreshStyleLibrarySummary();
+  }
+
+  function renderAbBatchResults(batch) {
+    const wrap = $('brAbTestResultsWrap');
+    const grid = $('brAbVariantsGrid');
+    const sumEl = $('brAbEvaluationSummary');
+    if (!wrap || !grid || !batch) return;
+    state.brain.lastAbBatch = batch;
+    wrap.style.display = 'block';
+    if (sumEl) sumEl.textContent = batch.evaluationSummary || '';
+    grid.innerHTML = (batch.variants || []).map((v) => {
+      const m = v.metrics || {};
+      const winBadge = batch.winningVariantId === v.id
+        ? '<span class="badge badge-green" style="font-size:10px;">🏆 Giữ chân tốt nhất</span>'
+        : `<span class="badge badge-cyan" style="font-size:10px;">${escapeHtml(v.hookStyle)}</span>`;
+      return `
+        <div class="ab-variant-card">
+          <div style="display:flex; justify-content:space-between; align-items:center; gap:6px;">
+            <strong>${escapeHtml(v.variantLabel)} (${escapeHtml(String(v.durationSec))}s)</strong>
+            ${winBadge}
+          </div>
+          <div style="font-size:11.5px; font-weight:700; color:#f8fafc;">"${escapeHtml(v.hookText || '')}"</div>
+          <div style="font-size:10.5px; color:var(--text-muted);">
+            QC ${escapeHtml(String(v.qcScore ?? '-'))}/10 • ${v.leadMode === 'prepend_visual_hook' ? `Visual ${Number(v.sourceStartSec || 0).toFixed(1)}s` : 'Mở gốc'}
+          </div>
+          <div style="display:flex; gap:6px;">
+            <a href="${escapeHtml(v.outputUrl)}" target="_blank" class="chip-btn" style="text-decoration:none; font-size:11px; padding:3px 8px;">▶️ Xem</a>
+            <a href="${escapeHtml(v.outputUrl)}?download=1" class="chip-btn" style="text-decoration:none; font-size:11px; padding:3px 8px;">⬇️ Tải</a>
+          </div>
+          <div class="ab-metrics-inputs" data-ab-var="${escapeHtml(v.id)}">
+            <input type="number" step="0.1" placeholder="1s giữ chân %" data-metric="retention1s" value="${m.retention1s ?? ''}" />
+            <input type="number" step="0.1" placeholder="3s giữ chân %" data-metric="retention3s" value="${m.retention3s ?? ''}" />
+            <input type="number" step="0.1" placeholder="Xem TB (s)" data-metric="avgWatchSec" value="${m.avgWatchSec ?? ''}" />
+            <input type="number" step="0.1" placeholder="Xem hết %" data-metric="completionRate" value="${m.completionRate ?? ''}" />
+          </div>
+        </div>
+      `;
+    }).join('');
+  }
+
+  async function runHookAbTest() {
+    const plan = state.brain.lastPlan;
+    const target = $('brainMediaSelect')?.value || state.selectedInput;
+    if (!target || !plan || !plan.hookDirector || !Array.isArray(plan.hookDirector.options)) {
+      showToast('Hãy bấm Đo lường trước để AI tạo phương án Hook!');
+      return;
+    }
+    const variants = plan.hookDirector.options.slice(0, 3).map((opt) => {
+      const edited = $('brHookOptionsList')?.querySelector(`[data-hook-input="${CSS.escape(opt.id)}"]`)?.value?.trim();
+      return edited ? { ...opt, hookText: edited } : opt;
+    });
+    if ($('btnRunHookAbTest')) $('btnRunHookAbTest').disabled = true;
+    showToast(`🧪 Đang dựng ${variants.length} bản A/B Hook trên cùng thân video...`);
+    try {
+      const startRes = await api('/api/brain/hook-ab-render', {
+        method: 'POST',
+        body: JSON.stringify({
+          inputName: target,
+          variantHooks: variants,
+          planOverride: plan,
+          subtitleTheme: $('brainSubThemeSelect')?.value || 'auto',
+          textStyle: $('brainTextStyleSelect')?.value || 'auto',
+          ratioMode: state.brain.ratioMode || 'auto',
+          brollPolicy: $('brainBrollPolicySelect')?.value || 'authentic_only'
+        })
+      });
+      while (true) {
+        await new Promise((r) => setTimeout(r, 1200));
+        const { job } = await api(`/api/jobs/${encodeURIComponent(startRes.jobId)}`);
+        if (job.logs?.length) renderBrainLogs(job.logs);
+        if (job.progressText && $('brainActionHeadline')) $('brainActionHeadline').textContent = job.progressText;
+        if (job.status === 'done') {
+          renderAbBatchResults(job.result?.batch);
+          showToast('✅ Đã xuất xong các bản A/B Hook!');
+          break;
+        }
+        if (job.status === 'error') throw new Error(job.error || 'A/B Test thất bại');
+      }
+    } catch (err) {
+      showToast(`Lỗi A/B Hook: ${err.message}`);
+    } finally {
+      if ($('btnRunHookAbTest')) $('btnRunHookAbTest').disabled = false;
+    }
+  }
+
+  async function refreshStyleLibrarySummary() {
+    const el = $('brStyleLearnedSummary');
+    if (!el) return;
+    try {
+      const data = await api('/api/brain/style-library');
+      const prefs = data.preferences || {};
+      const refs = data.library?.references || [];
+      const topStyles = Object.entries(prefs.hookStyleBoosts || {})
+        .filter(([, v]) => v !== 0)
+        .sort((a, b) => b[1] - a[1])
+        .slice(0, 4)
+        .map(([k, v]) => `${k} (${v > 0 ? '+' : ''}${v})`)
+        .join(', ');
+      el.textContent = `Đã học ${refs.length} mẫu nguyên tắc • Mặc định: ${prefs.defaultHookStyle || 'tự động'}${topStyles ? ` • Trọng số ưu tiên: ${topStyles}` : ''}`;
+    } catch (_) {}
+  }
+
+  function bindHookDirectorEvents() {
+    if ($('btnRunHookAbTest')) $('btnRunHookAbTest').addEventListener('click', runHookAbTest);
+    if ($('btnEvaluateHookAbMetrics')) {
+      $('btnEvaluateHookAbMetrics').addEventListener('click', async () => {
+        const batch = state.brain.lastAbBatch;
+        if (!batch) return;
+        const variantMetrics = {};
+        $('brAbVariantsGrid')?.querySelectorAll('[data-ab-var]').forEach((box) => {
+          const vid = box.getAttribute('data-ab-var');
+          variantMetrics[vid] = {
+            retention1s: box.querySelector('[data-metric="retention1s"]')?.value,
+            retention3s: box.querySelector('[data-metric="retention3s"]')?.value,
+            avgWatchSec: box.querySelector('[data-metric="avgWatchSec"]')?.value,
+            completionRate: box.querySelector('[data-metric="completionRate"]')?.value
+          };
+        });
+        try {
+          const res = await api('/api/brain/hook-ab-evaluate', {
+            method: 'POST',
+            body: JSON.stringify({ testId: batch.id, variantMetrics })
+          });
+          renderAbBatchResults(res.batch);
+          showToast('Đã đánh giá phương án thắng cuộc theo giữ chân nền tảng!');
+        } catch (err) {
+          showToast(`Lỗi đánh giá: ${err.message}`);
+        }
+      });
+    }
+    if ($('btnToggleLearnStyleForm')) {
+      $('btnToggleLearnStyleForm').addEventListener('click', () => {
+        const f = $('brLearnStyleForm');
+        if (f) f.style.display = f.style.display === 'flex' ? 'none' : 'flex';
+      });
+    }
+    if ($('btnSaveLearnBlueprint')) {
+      $('btnSaveLearnBlueprint').addEventListener('click', async () => {
+        try {
+          await api('/api/brain/style-library/learn', {
+            method: 'POST',
+            body: JSON.stringify({
+              refSource: $('learnRefSourceInput')?.value.trim() || 'manual://reference',
+              openingPattern: $('learnOpeningInput')?.value.trim() || '',
+              copyStructure: $('learnCopyStructInput')?.value.trim() || '',
+              preferredHookStyle: $('learnHookStyleSelect')?.value || 'visual',
+              contentType: $('brainTextStyleSelect')?.value || 'review'
+            })
+          });
+          if ($('brLearnStyleForm')) $('brLearnStyleForm').style.display = 'none';
+          refreshStyleLibrarySummary();
+          showToast('📚 Đã lưu nguyên tắc phong cách dựng vào thư viện học!');
+        } catch (err) {
+          showToast(`Lỗi lưu mẫu: ${err.message}`);
+        }
+      });
+    }
+  }
+
   // ==================== BOOTSTRAP ====================
   applyTheme(state.theme);
   initNeuralCanvas();
@@ -4884,5 +5179,6 @@
   loadLiveTemplates();
   renderWaveform(15, []);
   bindEvents();
+  bindHookDirectorEvents();
   checkSessionAndLoad();
 })();

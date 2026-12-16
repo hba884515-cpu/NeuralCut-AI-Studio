@@ -424,6 +424,57 @@
               </div>
               <div id="brEffectReasoning" style="font-size:12px; color:var(--cyan-400); line-height:1.45;"></div>
 
+              <!-- AI HOOK DIRECTOR & VISUAL HOOK ENGINE + SCORING + A/B TEST -->
+              <div class="brain-storyboard-wrap" id="brHookDirectorWrap" style="display:none;">
+                <div class="control-label" style="margin-bottom:6px; flex-wrap:wrap; gap:6px;">
+                  <span>⚡ AI Hook Director (3–5 Phương Án Mở Đầu • Chấm Điểm 6 Tiêu Chí)</span>
+                  <div style="display:flex; gap:6px; align-items:center;">
+                    <span class="badge badge-cyan" id="brHookAudienceBadge" style="font-size:10.5px;">Khán giả: —</span>
+                    <button type="button" class="chip-btn" id="btnRunHookAbTest" style="padding:4px 9px; font-size:11px; border-color:rgba(250,204,21,0.5);">
+                      🧪 Xuất A/B Test (2–3 bản Hook)
+                    </button>
+                  </div>
+                </div>
+                <div id="brHookDisclaimer" style="font-size:11px; color:var(--text-muted); margin-bottom:6px; line-height:1.4;"></div>
+                <div class="hook-options-list" id="brHookOptionsList"></div>
+
+                <!-- Module 7: A/B Test Results & Platform Retention Evaluator -->
+                <div id="brAbTestResultsWrap" style="display:none; margin-top:10px; padding-top:10px; border-top:1px dashed rgba(148,163,184,0.22);">
+                  <div class="control-label" style="margin-bottom:4px;">
+                    <span>📊 Kết Quả A/B Hook &amp; Đánh Giá Theo Giữ Chân Nền Tảng</span>
+                    <button type="button" class="chip-btn" id="btnEvaluateHookAbMetrics" style="padding:3px 9px; font-size:11px;">📈 Chấm Thắng Cuộc</button>
+                  </div>
+                  <div id="brAbEvaluationSummary" style="font-size:11.5px; color:var(--cyan-400); line-height:1.45;"></div>
+                  <div class="ab-variant-grid" id="brAbVariantsGrid"></div>
+                </div>
+
+                <!-- Module 5: Editing Style Learning Library -->
+                <div id="brStyleLibraryWrap" style="margin-top:10px; padding-top:10px; border-top:1px dashed rgba(148,163,184,0.22);">
+                  <div class="control-label" style="margin-bottom:6px;">
+                    <span>📚 Thư Viện Học Phong Cách Dựng (Không Sao Chép Video)</span>
+                    <button type="button" class="chip-btn" id="btnToggleLearnStyleForm" style="padding:3px 9px; font-size:11px;">+ Học từ Video/Link mẫu</button>
+                  </div>
+                  <div id="brStyleLearnedSummary" style="font-size:11px; color:var(--text-secondary); line-height:1.45;"></div>
+                  <div id="brLearnStyleForm" style="display:none; margin-top:8px; padding:8px; border-radius:8px; background:rgba(2,6,23,0.45); flex-direction:column; gap:6px;">
+                    <input type="text" class="input" id="learnRefSourceInput" placeholder="Nguồn tham chiếu hợp pháp (tên file upload hoặc URL công khai)..." style="font-size:12px; padding:6px 8px;" />
+                    <input type="text" class="input" id="learnOpeningInput" placeholder="Nguyên tắc mở đầu 1-3s (VD: Cận sản phẩm + câu hỏi ngắn)..." style="font-size:12px; padding:6px 8px;" />
+                    <input type="text" class="input" id="learnCopyStructInput" placeholder="Cấu trúc câu chữ (VD: Vấn đề -> Cận chi tiết -> Kết luận thật)..." style="font-size:12px; padding:6px 8px;" />
+                    <div style="display:flex; gap:6px;">
+                      <select class="select" id="learnHookStyleSelect" style="font-size:12px;">
+                        <option value="result_first">Result First</option>
+                        <option value="visual">Visual Hook</option>
+                        <option value="question">Question Hook</option>
+                        <option value="contrast">Contrast Hook</option>
+                        <option value="action">Action Hook</option>
+                        <option value="curiosity">Curiosity Hook</option>
+                        <option value="story">Story Hook</option>
+                      </select>
+                      <button type="button" class="btn btn-secondary" id="btnSaveLearnBlueprint" style="padding:6px 12px; font-size:12px; white-space:nowrap;">💾 Lưu Nguyên Tắc</button>
+                    </div>
+                  </div>
+                </div>
+              </div>
+
               <div class="brain-storyboard-wrap" id="brStoryboardWrap" style="display:none;">
                 <div class="control-label" style="margin-bottom:6px;">
                   <span>🎬 Kịch Bản Đạo Diễn AI (Storyboard B-Roll • Punch-In • Callout • SFX)</span>
@@ -516,6 +567,19 @@
                 <option value="reels_story">🎬 Reels / Vlog kể chuyện cảm xúc mượt</option>
                 <option value="youtube_edu">📺 YouTube / Hướng dẫn kiến thức</option>
                 <option value="podcast_clip">🎙️ Podcast / Trích đoạn chuyên gia (PiP + Chữ nhấn)</option>
+              </select>
+            </div>
+
+            <div class="control-group">
+              <div class="control-label"><span>✍️ Văn phong AI Text Director (Hook &amp; Chữ biên tập)</span></div>
+              <select class="select" id="brainTextStyleSelect">
+                <option value="auto">🧠 Tự chọn theo mục tiêu &amp; phong cách đã học</option>
+                <option value="sales">🛍️ Bán hàng (Ngắn, rõ điểm nổi bật thật)</option>
+                <option value="review">🔍 Review sản phẩm (Khách quan, tả đúng chi tiết)</option>
+                <option value="storytelling">📖 Kể chuyện (Tình huống dẫn tự nhiên)</option>
+                <option value="knowledge">💡 Chia sẻ kiến thức (Súc tích, dễ hiểu ngay)</option>
+                <option value="entertainment">🎭 Giải trí (Nhịp nhanh, bất ngờ tự nhiên)</option>
+                <option value="personal_brand">🌟 Thương hiệu cá nhân (Chân thành, góc nhìn riêng)</option>
               </select>
             </div>
 
