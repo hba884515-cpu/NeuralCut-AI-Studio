@@ -13,6 +13,7 @@ const {
   extractAudioMp3
 } = require('./mediaProbe');
 const { generateHookDirectorPlan, buildHookRenderDirective } = require('./hookDirector');
+const { retrieveAdaptiveKnowledge } = require('./knowledgeBase');
 
 const FLASH_LITE_MODEL = 'gemini-3.5-flash-lite';
 const FLASH_PLANNER_MODEL = 'gemini-3.5-flash';
@@ -953,7 +954,9 @@ async function enrichPlanWithHookDirector({
   videoGoal = 'auto',
   textStyle = 'auto',
   dataDir = path.join(__dirname, 'data'),
-  enableHookDirector = true
+  enableHookDirector = true,
+  useKnowledgeBase = true,
+  adaptiveContext = null
 }) {
   if (!isImage && enableHookDirector !== false) {
     try {
@@ -986,6 +989,21 @@ async function enrichPlanWithHookDirector({
     planObj.hookLeadDirective = buildHookRenderDirective(null, probe.durationSec);
   }
 
+  try {
+    planObj.adaptiveKnowledge = useKnowledgeBase !== false
+      ? (adaptiveContext || retrieveAdaptiveKnowledge({
+          category: planObj.category || 'general',
+          subject: planObj.detectedSubject || '',
+          coreEntity: planObj.coreEntity || cleanTitle || '',
+          videoGoal,
+          hasSpeech: Boolean(planObj.hasSpeech),
+          dataDir
+        }))
+      : { enabled: false, explanation: 'Đã tắt chế độ truy xuất Kho Kỹ Năng (Adaptive KB).' };
+  } catch (_) {
+    planObj.adaptiveKnowledge = null;
+  }
+
   planObj.timestampedEditPlan = {
     planId: `EDITPLAN_${Date.now()}`,
     createdAt: new Date().toISOString(),
@@ -997,6 +1015,8 @@ async function enrichPlanWithHookDirector({
     subTheme: planObj.subTheme,
     selectedHookId: planObj.hookDirector?.selectedHookId || 'natural_original',
     hookLeadDirective: planObj.hookLeadDirective,
+    adaptiveKnowledgeDomain: planObj.adaptiveKnowledge?.domainId || '',
+    verifiedSkillsApplied: (planObj.adaptiveKnowledge?.verifiedSkillsUsed || []).map((s) => s.skillKey),
     narrativeChapters: planObj.narrativeChapters || [],
     storyboard: planObj.storyboard || {}
   };
@@ -1019,6 +1039,7 @@ async function measureAndPlanWithBrain({
   textStyle = 'auto',
   dataDir = path.join(__dirname, 'data'),
   enableHookDirector = true,
+  useKnowledgeBase = true,
   photoPrompt = '',
   photoDurationSec = 10,
   photoCameraMove = 'auto'
@@ -1262,12 +1283,31 @@ async function measureAndPlanWithBrain({
       ].join('\n')
     : '';
 
+  const adaptiveCtx = (() => {
+    if (useKnowledgeBase === false) return null;
+    try {
+      return retrieveAdaptiveKnowledge({
+        category: cleanTitle || (stage1Summary && stage1Summary.coreEntity) || 'general',
+        subject: (stage1Summary && stage1Summary.coreEntity) || cleanTitle || '',
+        coreEntity: cleanTitle || (stage1Summary && stage1Summary.coreEntity) || '',
+        videoGoal,
+        hasSpeech: Boolean(silenceInfo && silenceInfo.speechFound),
+        dataDir
+      });
+    } catch (_) {
+      return null;
+    }
+  })();
+
   const prompt = [
     'Bạn là BỘ NÃO ĐẠO DIỄN CÓ LÍ TRÍ ĐỘC LẬP (Editorial TikTok/Reels 2026) — không máy móc, không lạm dụng kỹ xảo, tự cân nhắc từng giây để dựng chân thật, vừa mắt người xem.',
     goalRule,
     titleRule,
     sceneTimingInfo,
     photoDirective,
+    adaptiveCtx && adaptiveCtx.verifiedSkillsUsed && adaptiveCtx.verifiedSkillsUsed.length > 0
+      ? `TRI THỨC ADAPTIVE TẦNG 3 (Chỉ tham khảo kỹ năng đã xác minh, KHÔNG sao chép video cũ):\n${adaptiveCtx.promptHint}`
+      : '',
     `Thông số đầu vào: ${probe.width}x${probe.height}, thời lượng mục tiêu ${probe.durationSec}s, hasAudio=${probe.hasAudio}, isImage=${isImage}. Chế độ đạo diễn yêu cầu: "${directorMode}".`,
     brollListText,
     '7 NGUYÊN TẮC TƯ DUY ĐỂ EDIT CHÂN THẬT NHƯ CON NGƯỜI:',
@@ -1825,7 +1865,8 @@ async function measureAndPlanWithBrain({
           videoGoal,
           textStyle,
           dataDir,
-          enableHookDirector
+          enableHookDirector,
+          useKnowledgeBase
         });
 
         return {
@@ -1868,7 +1909,8 @@ async function measureAndPlanWithBrain({
     videoGoal,
     textStyle,
     dataDir,
-    enableHookDirector
+    enableHookDirector,
+    useKnowledgeBase
   });
   return {
     probe,

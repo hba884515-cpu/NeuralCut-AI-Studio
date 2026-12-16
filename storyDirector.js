@@ -353,7 +353,7 @@ async function assembleMultiClipStory({
           '-t', segDur.toFixed(2),
           '-vf', vf,
           '-map', '0:v', '-map', '1:a',
-          '-c:v', 'libx264', '-preset', 'ultrafast', '-crf', '22',
+          '-c:v', 'libx264', '-preset', 'ultrafast', '-crf', '22', '-pix_fmt', 'yuv420p',
           '-c:a', 'aac', '-ar', '44100', '-ac', '2', '-b:a', '128k',
           ...(IS_CLOUD ? ['-threads', '2'] : []),
           normOut
@@ -364,7 +364,7 @@ async function assembleMultiClipStory({
             '-t', segDur.toFixed(2),
             '-vf', vf,
             '-af', 'aresample=44100,aformat=channel_layouts=stereo',
-            '-c:v', 'libx264', '-preset', 'ultrafast', '-crf', '22',
+            '-c:v', 'libx264', '-preset', 'ultrafast', '-crf', '22', '-pix_fmt', 'yuv420p',
             '-c:a', 'aac', '-ar', '44100', '-ac', '2', '-b:a', '128k',
             ...(IS_CLOUD ? ['-threads', '2'] : []),
             normOut
@@ -375,7 +375,7 @@ async function assembleMultiClipStory({
             '-t', segDur.toFixed(2),
             '-vf', vf,
             '-map', '0:v', '-map', '1:a',
-            '-c:v', 'libx264', '-preset', 'ultrafast', '-crf', '22',
+            '-c:v', 'libx264', '-preset', 'ultrafast', '-crf', '22', '-pix_fmt', 'yuv420p',
             '-c:a', 'aac', '-ar', '44100', '-ac', '2', '-b:a', '128k',
             ...(IS_CLOUD ? ['-threads', '2'] : []),
             normOut
@@ -398,41 +398,48 @@ async function assembleMultiClipStory({
     fs.copyFileSync(normClips[0].path, masterPath);
   } else {
     const xfadeDur = 0.25;
+    let assembledOk = false;
     const canXfade = normClips.every((c) => c.dur >= 1.2);
     if (canXfade) {
-      const fArgs = ['-y'];
-      normClips.forEach((c) => fArgs.push('-i', c.path));
-      const vChains = [];
-      const aChains = [];
-      let prevV = '0:v';
-      let prevA = '0:a';
-      let accDur = normClips[0].dur;
+      try {
+        const fArgs = ['-y'];
+        normClips.forEach((c) => fArgs.push('-i', c.path));
+        const vChains = normClips.map((_, idx) => `[${idx}:v]settb=AVTB,fps=${fps},format=yuv420p,setsar=1,setpts=PTS-STARTPTS[nv${idx}]`);
+        const aChains = normClips.map((_, idx) => `[${idx}:a]aresample=44100,aformat=channel_layouts=stereo,asetpts=PTS-STARTPTS[na${idx}]`);
+        let prevV = 'nv0';
+        let prevA = 'na0';
+        let accDur = normClips[0].dur;
 
-      for (let i = 1; i < normClips.length; i++) {
-        const isLast = i === normClips.length - 1;
-        const outV = isLast ? 'vout' : `vx${i}`;
-        const outA = isLast ? 'aout' : `ax${i}`;
-        const offset = Math.max(0.1, +(accDur - xfadeDur).toFixed(3));
-        const trans = normClips[i - 1].transOut === 'smoothleft' ? 'smoothleft' : (normClips[i - 1].transOut === 'dissolve' ? 'dissolve' : 'fade');
-        vChains.push(`[${prevV}][${i}:v]xfade=transition=${trans}:duration=${xfadeDur}:offset=${offset}[${outV}]`);
-        aChains.push(`[${prevA}][${i}:a]acrossfade=d=${xfadeDur}[${outA}]`);
-        prevV = outV;
-        prevA = outA;
-        accDur = offset + normClips[i].dur;
+        for (let i = 1; i < normClips.length; i++) {
+          const isLast = i === normClips.length - 1;
+          const outV = isLast ? 'vout' : `vx${i}`;
+          const outA = isLast ? 'aout' : `ax${i}`;
+          const offset = Math.max(0.1, +(accDur - xfadeDur).toFixed(3));
+          const trans = normClips[i - 1].transOut === 'smoothleft' ? 'smoothleft' : (normClips[i - 1].transOut === 'dissolve' ? 'dissolve' : 'fade');
+          vChains.push(`[${prevV}][nv${i}]xfade=transition=${trans}:duration=${xfadeDur}:offset=${offset},format=yuv420p[${outV}]`);
+          aChains.push(`[${prevA}][na${i}]acrossfade=d=${xfadeDur}[${outA}]`);
+          prevV = outV;
+          prevA = outA;
+          accDur = offset + normClips[i].dur;
+        }
+
+        const fcPath = path.join(workDir, 'story_filter.txt');
+        fs.writeFileSync(fcPath, [...vChains, ...aChains].join(';\n'), 'utf8');
+        fArgs.push(
+          '-filter_complex_script', fcPath,
+          '-map', '[vout]', '-map', '[aout]',
+          '-c:v', 'libx264', '-preset', 'ultrafast', '-crf', '22', '-pix_fmt', 'yuv420p',
+          '-c:a', 'aac', '-b:a', '128k', '-movflags', '+faststart',
+          ...(IS_CLOUD ? ['-threads', '2'] : []),
+          masterPath
+        );
+        await runExec(ffmpegPath, fArgs, 120000);
+        assembledOk = fs.existsSync(masterPath) && fs.statSync(masterPath).size > 4000;
+      } catch (_) {
+        assembledOk = false;
       }
-
-      const fcPath = path.join(workDir, 'story_filter.txt');
-      fs.writeFileSync(fcPath, [...vChains, ...aChains].join(';\n'), 'utf8');
-      fArgs.push(
-        '-filter_complex_script', fcPath,
-        '-map', '[vout]', '-map', '[aout]',
-        '-c:v', 'libx264', '-preset', 'ultrafast', '-crf', '22',
-        '-c:a', 'aac', '-b:a', '128k', '-movflags', '+faststart',
-        ...(IS_CLOUD ? ['-threads', '2'] : []),
-        masterPath
-      );
-      await runExec(ffmpegPath, fArgs, 120000);
-    } else {
+    }
+    if (!assembledOk) {
       const concatListPath = path.join(workDir, 'story_concat.txt');
       fs.writeFileSync(
         concatListPath,

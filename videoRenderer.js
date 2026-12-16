@@ -891,9 +891,31 @@ async function runAutoEditJob(options = {}, onProgress = () => {}) {
 
   if (hasDirectorPlan && activeStoryboard) {
     const allBeats = Array.isArray(activeStoryboard.brollBeats) ? activeStoryboard.brollBeats : [];
+    const fallbackAuthenticBeat = (
+      enableBroll &&
+      allBeats.length === 0 &&
+      !isStaticImage &&
+      clipProbe.durationSec >= 8 &&
+      brollPolicy === 'authentic_only'
+    )
+      ? [{
+          startSec: +(clipProbe.durationSec * 0.56).toFixed(2),
+          durationSec: 2.2,
+          topic: `Cận cảnh ${coreEntity || videoTitle || 'chủ thể'}`,
+          imagePrompt: `${coreEntity || videoTitle || 'subject'} authentic close-up`,
+          searchQuery: coreEntity || videoTitle || '',
+          syncReason: 'Cận cảnh crop bám chủ thể giữ nhịp chuyển cảnh mượt mà',
+          layout: activeStoryboard.directorMode === 'pip_expert' ? 'pip_corner' : 'fullscreen',
+          transitionIn: 'fade',
+          transitionOut: 'fade',
+          cropScale: 0.62,
+          isSourceCrop: true
+        }]
+      : [];
+    const effectiveBeats = allBeats.length > 0 ? allBeats : fallbackAuthenticBeat;
     const rawBrolls = enableBroll
-      ? allBeats.slice(0, IS_CLOUD ? 2 : 4)
-      : allBeats.filter((b) => b.isSourceCrop).slice(0, IS_CLOUD ? 2 : 4);
+      ? effectiveBeats.slice(0, IS_CLOUD ? 2 : 4)
+      : effectiveBeats.filter((b) => b.isSourceCrop).slice(0, IS_CLOUD ? 2 : 4);
     const rawPunches = enablePunchIn ? (activeStoryboard.punchInBeats || []).slice(0, IS_CLOUD ? 3 : 5) : [];
     directorChunks = buildDirectorChunks(clipProbe.durationSec, rawBrolls, rawPunches, xfadeDur);
 

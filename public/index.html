@@ -107,6 +107,7 @@
       <nav class="nav-pills" id="mainNav" aria-label="Điều hướng chính">
         <button class="nav-pill active" data-view="home">🏠 Trang chủ</button>
         <button class="nav-pill" data-view="brain">🧠 Bộ Não AI</button>
+        <button class="nav-pill" data-view="knowledge">📚 Kho Học AI</button>
         <button class="nav-pill" data-view="editor">🎬 Trình chỉnh sửa</button>
         <button class="nav-pill" data-view="templates">✨ Kho mẫu</button>
         <button class="nav-pill" data-view="results">🎁 Trả kết quả</button>
@@ -424,6 +425,8 @@
               </div>
               <div id="brEffectReasoning" style="font-size:12px; color:var(--cyan-400); line-height:1.45;"></div>
 
+              <div class="brain-ai-advice" id="brAdaptiveKnowledgeBox" style="display:none; font-size:11.5px; line-height:1.45;"></div>
+
               <!-- AI HOOK DIRECTOR & VISUAL HOOK ENGINE + SCORING + A/B TEST -->
               <div class="brain-storyboard-wrap" id="brHookDirectorWrap" style="display:none;">
                 <div class="control-label" style="margin-bottom:6px; flex-wrap:wrap; gap:6px;">
@@ -732,6 +735,11 @@
               <button type="button" class="btn btn-ghost btn-sm" id="btnSaveCloneToTemplates" style="display:none; margin-top:6px; width:100%; font-size:11.5px;">
                 💾 Lưu Phong Cách Này Thành Mẫu Mới Trong Kho Mẫu
               </button>
+            </div>
+
+            <div class="toggle-row">
+              <span>📚 Tham khảo Kho Kỹ Năng 3 Tầng (chỉ dùng kỹ năng đã xác minh)</span>
+              <input type="checkbox" id="brainUseKnowledgeToggle" checked />
             </div>
 
             <div class="toggle-row">
@@ -1475,6 +1483,120 @@
               <div class="media-grid" id="mediaLibraryGrid"></div>
             </div>
           </div>
+        </div>
+      </section>
+
+      <!-- ==================== KHO HỌC AI 3 TẦNG (VIDEO INTELLIGENCE CENTER) ==================== -->
+      <section class="view-section" id="view-knowledge">
+        <div class="page-header">
+          <div>
+            <h2 class="page-title">AutoEdit AI • Video Intelligence Center (Bộ Não 3 Tầng)</h2>
+            <p class="page-sub">
+              Tải video mẫu lên để AI giải phẫu 8 bước thành Hồ sơ Kiến thức A–E, tách kỹ năng dùng chung (Shared) &amp; 7 chuyên ngành, chỉ kích hoạt tự động khi kỹ năng đạt trạng thái <strong>Đã nhận diện</strong>.
+            </p>
+          </div>
+          <div style="display:flex; gap:8px; flex-wrap:wrap; align-items:center;">
+            <a href="/api/knowledge/export" download="neuralcut-knowledge-base.json" class="btn btn-secondary btn-sm">⬇️ Xuất Kho Kiến Thức (.json)</a>
+            <button type="button" class="btn btn-ghost btn-sm" id="btnImportKnowledge">⬆️ Nhập Kho (.json)</button>
+            <input type="file" id="kbImportFileInput" accept=".json,application/json" style="display:none;" />
+            <button type="button" class="btn btn-ghost btn-sm" id="btnRefreshKnowledge">🔄 Làm mới</button>
+          </div>
+        </div>
+
+        <!-- Real Learning Progress Counters (100% live from knowledge_base.json) -->
+        <div class="kb-metrics-grid" id="kbMetricsGrid">
+          <div class="glass-card kb-stat-card">
+            <span class="kb-stat-label">Video tham khảo đã học</span>
+            <strong class="kb-stat-val" id="kbStatVideos">0</strong>
+            <span class="kb-stat-sub">Số liệu thực tế từ kho lưu trữ</span>
+          </div>
+          <div class="glass-card kb-stat-card">
+            <span class="kb-stat-label">Kỹ năng đã xác minh (Đã nhận diện)</span>
+            <strong class="kb-stat-val" id="kbStatVerified" style="color:var(--emerald-400, #34d399);">0</strong>
+            <span class="kb-stat-sub">Đạt ngưỡng &ge;2 video hoặc bạn đã duyệt</span>
+          </div>
+          <div class="glass-card kb-stat-card">
+            <span class="kb-stat-label">Kỹ năng cần xác minh</span>
+            <strong class="kb-stat-val" id="kbStatNeedsVerify" style="color:var(--amber-400, #fbbf24);">0</strong>
+            <span class="kb-stat-sub">Mới quan sát 1 lần (chưa tự áp dụng)</span>
+          </div>
+          <div class="glass-card kb-stat-card">
+            <span class="kb-stat-label">Chuyên ngành đã nhận diện</span>
+            <strong class="kb-stat-val" id="kbStatDomains" style="color:var(--cyan-400);">0 / 7</strong>
+            <span class="kb-stat-sub">Phân nhóm theo 7 lĩnh vực Tầng 2</span>
+          </div>
+        </div>
+
+        <div class="kb-main-grid">
+          <!-- Area 1 & 2: Upload Video & 8-Step AI Analysis -->
+          <div class="glass-card kb-card">
+            <div class="control-label"><span>1. Nạp Video Tham Khảo &amp; Giải Phẫu 8 Bước</span></div>
+            <div class="upload-dropzone" id="kbDropzone" style="padding:18px; margin-bottom:10px;">
+              <div style="font-size:24px; margin-bottom:4px;">🎬</div>
+              <div style="font-weight:700; font-size:13.5px;">Kéo thả video MP4 / MOV tham khảo vào đây</div>
+              <div style="font-size:11.5px; color:var(--text-muted); margin-top:3px;">Hoặc chọn video đã tải sẵn ở bên dưới</div>
+              <input type="file" id="kbVideoFileInput" accept="video/*" style="display:none;" />
+            </div>
+
+            <div style="display:flex; flex-direction:column; gap:8px;">
+              <select class="select" id="kbSelectUploadedVideo">
+                <option value="">Chọn video trong kho upload để AI phân tích học...</option>
+              </select>
+              <input type="text" class="input" id="kbVideoTitleHint" placeholder="Ghi chú/Tên video (VD: Quảng cáo Nhà hàng Lẩu Nấm, Review Mỹ phẩm...)" />
+              <div style="display:flex; gap:8px;">
+                <select class="select" id="kbDomainHintSelect" style="flex:1;">
+                  <option value="auto">🧠 AI tự nhận diện thuộc 1 trong 7 chuyên ngành</option>
+                  <option value="food_restaurant">🍽️ Food &amp; Restaurant Editing</option>
+                  <option value="luxury_hospitality">✨ Luxury &amp; Hospitality Editing</option>
+                  <option value="financial">📊 Financial Video Editing</option>
+                  <option value="automotive">🚗 Automotive Editing</option>
+                  <option value="documentary">🎥 Documentary Editing</option>
+                  <option value="cinematic">🎞️ Cinematic Editing</option>
+                  <option value="social_media">📱 Social Media Editing</option>
+                </select>
+                <button type="button" class="btn btn-neon" id="btnStartKbLearn">📚 Phân Tích &amp; Học</button>
+              </div>
+              <div id="kbLearnProgressBox" style="display:none; padding:10px; border-radius:10px; background:rgba(2,6,23,0.5); border:1px solid rgba(56,189,248,0.28); font-size:12px;">
+                <div style="display:flex; justify-content:space-between; margin-bottom:4px;">
+                  <span id="kbLearnProgressText">Đang khởi động...</span>
+                  <strong id="kbLearnProgressPct">0%</strong>
+                </div>
+                <div class="progress-track"><div class="progress-fill" id="kbLearnProgressBar" style="width:0%"></div></div>
+              </div>
+            </div>
+
+            <!-- Latest Extracted Knowledge Profile (A-E) -->
+            <div id="kbLatestProfileBox" style="display:none; margin-top:12px; padding-top:12px; border-top:1px solid rgba(148,163,184,0.18);"></div>
+          </div>
+
+          <!-- Area 3: Tầng 2 (7 Chuyên Ngành) & Knowledge Graph Shared Skills -->
+          <div class="glass-card kb-card">
+            <div class="control-label"><span>2. Bộ Não Chuyên Ngành (7 Ngành Tầng 2) &amp; Liên Kết Shared Skills</span></div>
+            <div class="kb-domains-grid" id="kbDomainsGrid"></div>
+            <div style="margin-top:12px; padding-top:10px; border-top:1px dashed rgba(148,163,184,0.2);">
+              <div class="control-label" style="margin-bottom:6px;"><span>🕸️ Knowledge Graph — Kỹ Năng Dùng Chung Liên Ngành</span></div>
+              <div id="kbSharedLinksList" style="display:flex; flex-direction:column; gap:6px; font-size:12px;"></div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Area 4: Skill Library + Feedback Learning -->
+        <div class="glass-card kb-card" style="margin-top:14px;">
+          <div class="control-label" style="flex-wrap:wrap; gap:8px;">
+            <span>3. Thư Viện Kỹ Năng (Tầng 1 Core &amp; Tầng 2) + Feedback Learning</span>
+            <div style="display:flex; gap:6px; flex-wrap:wrap;">
+              <button type="button" class="chip-btn active" data-kb-filter="all">Tất cả</button>
+              <button type="button" class="chip-btn" data-kb-filter="verified">✅ Đã nhận diện</button>
+              <button type="button" class="chip-btn" data-kb-filter="needs_verification">⏳ Cần xác minh</button>
+            </div>
+          </div>
+          <div class="kb-skills-grid" id="kbSkillsGrid"></div>
+        </div>
+
+        <!-- Area 5: Learned Video Knowledge Profiles History -->
+        <div class="glass-card kb-card" style="margin-top:14px;">
+          <div class="control-label"><span>4. Hồ Sơ Kiến Thức Video Đã Trích Xuất (A–E)</span></div>
+          <div class="kb-profiles-list" id="kbProfilesList"></div>
         </div>
       </section>
 

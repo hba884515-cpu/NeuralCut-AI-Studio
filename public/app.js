@@ -682,7 +682,7 @@
   }
 
   function navigateTo(view, requireAuth = false) {
-    const protectedViews = ['brain', 'editor', 'results', 'projects'];
+    const protectedViews = ['brain', 'knowledge', 'editor', 'results', 'projects'];
     if ((requireAuth || protectedViews.includes(view)) && !state.authenticated) {
       state.pendingView = view;
       updateAuthUI();
@@ -700,6 +700,9 @@
     if (view === 'brain') {
       refreshFreeBoardBounds($('brainWorkspaceBoard'));
       applyBrainZoom(state.brain.zoom || 1.0, false);
+    }
+    if (view === 'knowledge' && typeof loadKnowledgeDashboard === 'function') {
+      loadKnowledgeDashboard();
     }
     if (view === 'editor') {
       syncEditorControlsFromState();
@@ -1048,16 +1051,21 @@
         brollOpts;
     }
 
-    if ($('brainCloneSelect')) {
-      const prevClone = $('brainCloneSelect').value;
+    if ($('brainCloneSelect') || $('kbSelectUploadedVideo')) {
       const vidOpts = state.uploads
         .filter((u) => u.mediaType !== 'image')
-        .map(
-          (u) =>
-            `<option value="${escapeHtml(u.name)}" ${u.name === prevClone ? 'selected' : ''}>🎥 ${escapeHtml(u.name)}</option>`
-        )
+        .map((u) => `<option value="${escapeHtml(u.name)}">🎥 ${escapeHtml(u.name)}</option>`)
         .join('');
-      $('brainCloneSelect').innerHTML = `<option value="">Chọn video mẫu trong kho upload...</option>` + vidOpts;
+      if ($('brainCloneSelect')) {
+        const prevClone = $('brainCloneSelect').value;
+        $('brainCloneSelect').innerHTML = `<option value="">Chọn video mẫu trong kho upload...</option>` + vidOpts;
+        if (prevClone) $('brainCloneSelect').value = prevClone;
+      }
+      if ($('kbSelectUploadedVideo')) {
+        const prevKb = $('kbSelectUploadedVideo').value;
+        $('kbSelectUploadedVideo').innerHTML = `<option value="">Chọn video trong kho upload để AI phân tích học...</option>` + vidOpts;
+        if (prevKb) $('kbSelectUploadedVideo').value = prevKb;
+      }
     }
   }
 
@@ -4220,6 +4228,19 @@
         : '') + brNote;
     }
 
+    if ($('brAdaptiveKnowledgeBox')) {
+      const ak = plan.adaptiveKnowledge;
+      if (ak && ak.explanation) {
+        const refNames = (ak.similarReferenceVideos || []).map((v) => v.title).filter(Boolean).join(', ');
+        $('brAdaptiveKnowledgeBox').style.display = 'block';
+        $('brAdaptiveKnowledgeBox').innerHTML =
+          `📚 <strong>Bộ Não 3 Tầng Adaptive:</strong> ${escapeHtml(ak.explanation)}` +
+          (refNames ? `<br/>🔎 <strong>Video tham khảo tương đồng đã học:</strong> ${escapeHtml(refNames)}` : '');
+      } else {
+        $('brAdaptiveKnowledgeBox').style.display = 'none';
+      }
+    }
+
     if (typeof renderHookDirectorPanel === 'function') {
       renderHookDirectorPanel(plan);
     }
@@ -4620,11 +4641,12 @@
       const brollPolicy = $('brainBrollPolicySelect')?.value || 'authentic_only';
       const subtitleTheme = $('brainSubThemeSelect')?.value || 'auto';
       const textStyle = $('brainTextStyleSelect')?.value || 'auto';
+      const useKnowledgeBase = $('brainUseKnowledgeToggle') ? $('brainUseKnowledgeToggle').checked : true;
       const photoPrompt = $('brainPhotoPromptInput')?.value.trim() || '';
       const photoDurationSec = Number($('brainPhotoDurationSelect')?.value) || 10;
       const photoCameraMove = $('brainPhotoCameraSelect')?.value || 'auto';
       const photoKey = `${state.brain.mediaMode || 'video'}|${photoPrompt}|${photoDurationSec}|${photoCameraMove}`;
-      const briefKey = `${videoGoal}|${brollPolicy}|${directorMode}|${subtitleTheme}|${textStyle}`;
+      const briefKey = `${videoGoal}|${brollPolicy}|${directorMode}|${subtitleTheme}|${textStyle}|${useKnowledgeBase}`;
       const brollNames = getSelectedBrainBrollNames();
       const res = await api('/api/brain/measure', {
         method: 'POST',
@@ -4637,6 +4659,7 @@
           brollPolicy,
           subtitleTheme,
           textStyle,
+          useKnowledgeBase,
           mediaMode: state.brain.mediaMode || 'video',
           photoPrompt,
           photoDurationSec,
@@ -4717,10 +4740,11 @@
       const brollPolicy = $('brainBrollPolicySelect')?.value || 'authentic_only';
       const subtitleTheme = $('brainSubThemeSelect')?.value || 'auto';
       const textStyle = $('brainTextStyleSelect')?.value || 'auto';
+      const useKnowledgeBase = $('brainUseKnowledgeToggle') ? $('brainUseKnowledgeToggle').checked : true;
       const photoPrompt = $('brainPhotoPromptInput')?.value.trim() || '';
       const photoCameraMove = $('brainPhotoCameraSelect')?.value || 'auto';
       const photoKey = `${state.brain.mediaMode || 'video'}|${photoPrompt}|${photoDurationSec}|${photoCameraMove}`;
-      const briefKey = `${videoGoal}|${brollPolicy}|${directorMode}|${subtitleTheme}|${textStyle}`;
+      const briefKey = `${videoGoal}|${brollPolicy}|${directorMode}|${subtitleTheme}|${textStyle}|${useKnowledgeBase}`;
       const brollNames = getSelectedBrainBrollNames();
       const selTpl = state.brain.selectedTemplate;
       const canReusePlan = Boolean(
@@ -4739,6 +4763,7 @@
           brollPolicy,
           subtitleTheme,
           textStyle,
+          useKnowledgeBase,
           selectedHookId: state.brain.selectedHookId || '',
           hookLeadOverride: state.brain.hookLeadOverride || null,
           mediaMode: state.brain.mediaMode || 'video',
@@ -5171,6 +5196,261 @@
     }
   }
 
+  // ==================== 3-TIER KNOWLEDGE BASE & AUTO-LEARNING UI ====================
+  let kbFilterStatus = 'all';
+  let kbCachedStats = null;
+
+  function renderProfileSectionsHtml(p) {
+    if (!p) return '';
+    const renderList = (arr) => (Array.isArray(arr) && arr.length ? arr.map((x) => `• ${escapeHtml(x)}`).join('<br/>') : '—');
+    const skillsHtml = (Array.isArray(p.extractedSkills) ? p.extractedSkills : [])
+      .map((sk) => {
+        const badgeCls = sk.status === 'verified' ? 'badge-green' : (sk.status === 'rejected' ? 'badge-purple' : 'badge-cyan');
+        const stTxt = sk.status === 'verified' ? 'Đã nhận diện' : (sk.status === 'rejected' ? 'Đã loại' : 'Cần xác minh');
+        return `<div style="margin-top:4px;"><strong>${escapeHtml(sk.skillName)}</strong> <span class="badge ${badgeCls}" style="font-size:10px;">${stTxt}</span> — <span style="color:var(--text-secondary);">${escapeHtml(sk.exampleNote || '')}</span></div>`;
+      })
+      .join('');
+    return `
+      <div class="kb-profile-card">
+        <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:6px;">
+          <div>
+            <span class="badge badge-purple" style="font-size:10.5px;">${escapeHtml(p.domainLabel || p.domainId)}</span>
+            <strong style="margin-left:6px; font-size:13.5px;">${escapeHtml(p.title || p.sourceFileName)}</strong>
+          </div>
+          <div style="display:flex; gap:6px; align-items:center;">
+            <span style="font-size:11px; color:var(--text-muted);">${escapeHtml(p.sourceFileName)} • ${Number(p.probe?.durationSec || 0).toFixed(1)}s • ${escapeHtml(p.sourceModel || '')}</span>
+            <button type="button" class="chip-btn" data-kb-del-profile="${escapeHtml(p.id)}" style="padding:2px 7px; font-size:11px;">🗑️</button>
+          </div>
+        </div>
+        <div style="font-size:12px; color:var(--text-secondary);">${escapeHtml(p.summary || '')}</div>
+        <div class="kb-profile-cols">
+          <div class="kb-profile-sec"><strong>A. Hình ảnh</strong><br/>${renderList(p.visualStyles)}</div>
+          <div class="kb-profile-sec"><strong>B. Kỹ thuật quay</strong><br/>${renderList(p.cameraTechniques)}</div>
+          <div class="kb-profile-sec"><strong>C. Kỹ thuật dựng</strong><br/>${renderList(p.editingTechniques)}</div>
+          <div class="kb-profile-sec"><strong>D. Hậu kỳ</strong><br/>${renderList(p.postProduction)}</div>
+        </div>
+        <div class="kb-profile-sec"><strong>E. Kỹ năng được tích lũy</strong>${skillsHtml || '<br/>—'}</div>
+      </div>
+    `;
+  }
+
+  function renderKnowledgeDashboard(stats) {
+    if (!stats) return;
+    kbCachedStats = stats;
+    if ($('kbStatVideos')) $('kbStatVideos').textContent = String(stats.referenceVideosCount ?? 0);
+    if ($('kbStatVerified')) $('kbStatVerified').textContent = String(stats.verifiedSkillsCount ?? 0);
+    if ($('kbStatNeedsVerify')) $('kbStatNeedsVerify').textContent = String(stats.needsVerificationSkillsCount ?? 0);
+    if ($('kbStatDomains')) $('kbStatDomains').textContent = `${stats.recognizedDomainsCount ?? 0} / 7`;
+
+    if ($('kbDomainsGrid') && Array.isArray(stats.domainBreakdown)) {
+      $('kbDomainsGrid').innerHTML = stats.domainBreakdown.map((d) => `
+        <div class="kb-domain-pill ${d.videoCount > 0 ? 'has-data' : ''}">
+          <div style="display:flex; justify-content:space-between; align-items:center;">
+            <strong>${escapeHtml(d.viLabel)}</strong>
+            <span class="badge ${d.videoCount > 0 ? 'badge-cyan' : 'badge-purple'}" style="font-size:10px;">${d.videoCount} video</span>
+          </div>
+          <span style="font-size:10.5px; color:var(--text-muted);">${escapeHtml(d.standards || '')}</span>
+        </div>
+      `).join('');
+    }
+
+    if ($('kbSharedLinksList')) {
+      const links = stats.sharedSkillLinks || [];
+      $('kbSharedLinksList').innerHTML = links.length
+        ? links.map((l) => `
+            <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:6px; padding:6px 8px; border-radius:8px; background:rgba(15,23,42,0.55);">
+              <span>🔗 <strong>${escapeHtml(l.skillName)}</strong> (${escapeHtml(l.coreCategory)}) → Ngành: ${escapeHtml((l.domains || []).join(', '))}</span>
+              <span class="badge ${l.status === 'verified' ? 'badge-green' : 'badge-cyan'}" style="font-size:10px;">${l.videoCount} video • ${l.status === 'verified' ? 'Đã nhận diện' : 'Cần xác minh'}</span>
+            </div>
+          `).join('')
+        : '<div style="color:var(--text-muted);">Chưa có kỹ năng liên kết liên ngành nào — hãy phân tích thêm video mẫu để hình thành Knowledge Graph.</div>';
+    }
+
+    if ($('kbSkillsGrid')) {
+      const allSkills = stats.skillsLibrary || [];
+      const filtered = kbFilterStatus === 'all' ? allSkills : allSkills.filter((s) => s.status === kbFilterStatus);
+      $('kbSkillsGrid').innerHTML = filtered.length
+        ? filtered.map((sk) => {
+            const stBadge = sk.status === 'verified'
+              ? '<span class="badge badge-green" style="font-size:10px;">✅ Đã nhận diện</span>'
+              : (sk.status === 'rejected'
+                  ? '<span class="badge badge-purple" style="font-size:10px;">✕ Đã loại</span>'
+                  : '<span class="badge badge-cyan" style="font-size:10px;">⏳ Cần xác minh</span>');
+            const ex = sk.examples?.[0]?.note || '';
+            return `
+              <div class="kb-skill-card ${sk.status === 'verified' ? 'is-verified' : ''}">
+                <div style="display:flex; justify-content:space-between; align-items:center; gap:6px;">
+                  <strong>${escapeHtml(sk.skillName)}</strong>
+                  ${stBadge}
+                </div>
+                <div style="font-size:11px; color:var(--text-muted);">
+                  Tầng 1: <code>${escapeHtml(sk.coreCategory)}</code> • Quan sát: <strong>${sk.videoIds?.length || 0}</strong> video • Tin cậy TB: ${Math.round((sk.avgConfidence || 0.7) * 100)}%
+                </div>
+                ${ex ? `<div style="font-size:11.5px; color:var(--text-secondary);">VD: ${escapeHtml(ex)}</div>` : ''}
+                <div style="display:flex; gap:5px; flex-wrap:wrap; margin-top:2px;">
+                  <button type="button" class="chip-btn" data-kb-skill-fb="verify" data-skill-key="${escapeHtml(sk.skillKey)}" style="padding:3px 7px; font-size:11px;">✓ Xác nhận</button>
+                  <button type="button" class="chip-btn" data-kb-skill-fb="prioritize" data-skill-key="${escapeHtml(sk.skillKey)}" style="padding:3px 7px; font-size:11px;">⭐ Ưu tiên</button>
+                  <button type="button" class="chip-btn" data-kb-skill-fb="reject" data-skill-key="${escapeHtml(sk.skillKey)}" style="padding:3px 7px; font-size:11px;">✕ Loại bỏ</button>
+                </div>
+              </div>
+            `;
+          }).join('')
+        : '<div style="color:var(--text-muted); font-size:12px;">Chưa có kỹ năng nào ở bộ lọc này. Hãy tải video lên mục 1 để AI phân tích và trích xuất.</div>';
+
+      $('kbSkillsGrid').querySelectorAll('[data-kb-skill-fb]').forEach((btn) => {
+        btn.addEventListener('click', async () => {
+          const action = btn.getAttribute('data-kb-skill-fb');
+          const skillKey = btn.getAttribute('data-skill-key');
+          try {
+            const res = await api('/api/knowledge/skill-feedback', {
+              method: 'POST',
+              body: JSON.stringify({ skillKey, action })
+            });
+            renderKnowledgeDashboard(res.stats);
+            showToast(action === 'reject' ? 'Đã loại bỏ kỹ năng khỏi gợi ý tự động.' : 'Đã xác nhận / cập nhật ưu tiên kỹ năng!');
+          } catch (err) {
+            showToast(`Lỗi cập nhật kỹ năng: ${err.message}`);
+          }
+        });
+      });
+    }
+
+    if ($('kbProfilesList')) {
+      const profs = stats.videoProfiles || [];
+      $('kbProfilesList').innerHTML = profs.length
+        ? profs.map((p) => renderProfileSectionsHtml(p)).join('')
+        : '<div style="color:var(--text-muted); font-size:12px;">Chưa có Hồ sơ Kiến thức Video nào. Hãy nạp video mẫu ở mục 1!</div>';
+
+      $('kbProfilesList').querySelectorAll('[data-kb-del-profile]').forEach((btn) => {
+        btn.addEventListener('click', async () => {
+          try {
+            const res = await api('/api/knowledge/profile-delete', {
+              method: 'POST',
+              body: JSON.stringify({ id: btn.getAttribute('data-kb-del-profile') })
+            });
+            renderKnowledgeDashboard(res.stats);
+            showToast('Đã xóa hồ sơ & tính lại Knowledge Graph.');
+          } catch (err) {
+            showToast(`Lỗi xóa hồ sơ: ${err.message}`);
+          }
+        });
+      });
+    }
+  }
+
+  async function loadKnowledgeDashboard() {
+    try {
+      const res = await api('/api/knowledge/dashboard');
+      if (res.stats) renderKnowledgeDashboard(res.stats);
+    } catch (_) {}
+  }
+
+  async function startKbLearnVideo(fileName) {
+    const target = fileName || $('kbSelectUploadedVideo')?.value || '';
+    if (!target) {
+      showToast('Hãy chọn hoặc kéo thả 1 video MP4/MOV để AI phân tích!');
+      return;
+    }
+    if ($('btnStartKbLearn')) $('btnStartKbLearn').disabled = true;
+    if ($('kbLearnProgressBox')) $('kbLearnProgressBox').style.display = 'block';
+    if ($('kbLearnProgressBar')) $('kbLearnProgressBar').style.width = '8%';
+    if ($('kbLearnProgressPct')) $('kbLearnProgressPct').textContent = '8%';
+    if ($('kbLearnProgressText')) $('kbLearnProgressText').textContent = '1/8 Upload Engine: Đang khởi tạo...';
+
+    try {
+      const res = await api('/api/knowledge/learn-video', {
+        method: 'POST',
+        body: JSON.stringify({
+          inputName: target,
+          videoTitleHint: $('kbVideoTitleHint')?.value.trim() || '',
+          domainHint: $('kbDomainHintSelect')?.value || 'auto'
+        })
+      });
+      while (true) {
+        await new Promise((r) => setTimeout(r, 1000));
+        const { job } = await api(`/api/jobs/${encodeURIComponent(res.jobId)}`);
+        const pct = typeof job.progressPct === 'number' ? job.progressPct : 12;
+        if ($('kbLearnProgressBar')) $('kbLearnProgressBar').style.width = `${pct}%`;
+        if ($('kbLearnProgressPct')) $('kbLearnProgressPct').textContent = `${pct}%`;
+        if ($('kbLearnProgressText') && job.progressText) $('kbLearnProgressText').textContent = job.progressText;
+        if (job.status === 'done') {
+          if ($('kbLatestProfileBox') && job.result?.profile) {
+            $('kbLatestProfileBox').style.display = 'block';
+            $('kbLatestProfileBox').innerHTML =
+              '<div class="control-label" style="margin-bottom:6px;"><span>✨ Hồ Sơ Kiến Thức Vừa Trích Xuất</span></div>' +
+              renderProfileSectionsHtml(job.result.profile);
+          }
+          if (job.result?.stats) renderKnowledgeDashboard(job.result.stats);
+          showToast('✅ AI đã giải phẫu & cập nhật Knowledge Graph!');
+          break;
+        }
+        if (job.status === 'error') throw new Error(job.error || 'Lỗi học video');
+      }
+    } catch (err) {
+      showToast(`Lỗi học video: ${err.message}`);
+    } finally {
+      if ($('btnStartKbLearn')) $('btnStartKbLearn').disabled = false;
+    }
+  }
+
+  function bindKnowledgeEvents() {
+    if ($('btnRefreshKnowledge')) $('btnRefreshKnowledge').addEventListener('click', loadKnowledgeDashboard);
+    if ($('btnStartKbLearn')) $('btnStartKbLearn').addEventListener('click', () => startKbLearnVideo());
+    document.querySelectorAll('[data-kb-filter]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        kbFilterStatus = btn.getAttribute('data-kb-filter') || 'all';
+        document.querySelectorAll('[data-kb-filter]').forEach((b) => b.classList.toggle('active', b === btn));
+        if (kbCachedStats) renderKnowledgeDashboard(kbCachedStats);
+      });
+    });
+
+    if ($('kbDropzone') && $('kbVideoFileInput')) {
+      $('kbDropzone').addEventListener('click', () => $('kbVideoFileInput').click());
+      $('kbDropzone').addEventListener('dragover', (e) => { e.preventDefault(); $('kbDropzone').classList.add('drag'); });
+      $('kbDropzone').addEventListener('dragleave', () => $('kbDropzone').classList.remove('drag'));
+      $('kbDropzone').addEventListener('drop', async (e) => {
+        e.preventDefault();
+        $('kbDropzone').classList.remove('drag');
+        const file = e.dataTransfer?.files?.[0];
+        if (file) {
+          const uploaded = await uploadFileWithProgress(file);
+          if (uploaded?.name) {
+            await loadUploads();
+            if ($('kbSelectUploadedVideo')) $('kbSelectUploadedVideo').value = uploaded.name;
+            startKbLearnVideo(uploaded.name);
+          }
+        }
+      });
+      $('kbVideoFileInput').addEventListener('change', async (e) => {
+        const file = e.target.files?.[0];
+        if (file) {
+          const uploaded = await uploadFileWithProgress(file);
+          if (uploaded?.name) {
+            await loadUploads();
+            if ($('kbSelectUploadedVideo')) $('kbSelectUploadedVideo').value = uploaded.name;
+            startKbLearnVideo(uploaded.name);
+          }
+        }
+      });
+    }
+
+    if ($('btnImportKnowledge') && $('kbImportFileInput')) {
+      $('btnImportKnowledge').addEventListener('click', () => $('kbImportFileInput').click());
+      $('kbImportFileInput').addEventListener('change', async (e) => {
+        const file = e.target.files?.[0];
+        if (!file) return;
+        try {
+          const parsed = JSON.parse(await file.text());
+          const res = await api('/api/knowledge/import', { method: 'POST', body: JSON.stringify(parsed) });
+          renderKnowledgeDashboard(res.stats);
+          showToast('Đã nhập Kho Kiến Thức JSON thành công!');
+        } catch (err) {
+          showToast(`Lỗi nhập JSON: ${err.message}`);
+        }
+      });
+    }
+  }
+
   // ==================== BOOTSTRAP ====================
   applyTheme(state.theme);
   initNeuralCanvas();
@@ -5180,5 +5460,6 @@
   renderWaveform(15, []);
   bindEvents();
   bindHookDirectorEvents();
+  bindKnowledgeEvents();
   checkSessionAndLoad();
 })();

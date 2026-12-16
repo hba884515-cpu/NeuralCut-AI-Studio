@@ -15,6 +15,14 @@ const { assembleMultiClipStory } = require('./storyDirector');
 const { generateHookDirectorPlan, buildHookRenderDirective, loadAbTests, saveAbTestBatch, evaluateAbMetrics } = require('./hookDirector');
 const { TEXT_STYLES } = require('./textDirector');
 const { loadStyleLibrary, learnReferenceStyleBlueprint, recordHookFeedback, getLearnedHookPreferences } = require('./styleLearning');
+const {
+  analyzeAndLearnReferenceVideo,
+  recordSkillFeedback,
+  deleteReferenceProfile,
+  getDashboardStats,
+  exportKnowledgeBase,
+  importKnowledgeBase
+} = require('./knowledgeBase');
 const { TREND_SOURCES, loadTemplateStore, scanAndGrowTemplates, addTemplateFromReferenceDna } = require('./templateScanner');
 const { COOKIE_NAME, SESSION_TTL_MS, getSessionFromRequest, loginUser, registerUser, logoutSession } = require('./authStore');
 
@@ -710,6 +718,7 @@ const server = http.createServer(async (req, res) => {
           textStyle,
           dataDir: DATA_DIR,
           enableHookDirector: body.enableHookDirector !== false,
+          useKnowledgeBase: body.useKnowledgeBase !== false,
           photoPrompt,
           photoDurationSec,
           photoCameraMove
@@ -1017,6 +1026,119 @@ const server = http.createServer(async (req, res) => {
     }
   }
 
+  // ---------------- 3-TIER KNOWLEDGE BASE & AUTO-LEARNING PIPELINE ----------------
+  if (pathname === '/api/knowledge/dashboard' && req.method === 'GET') {
+    try {
+      return sendJson(res, 200, { ok: true, stats: getDashboardStats(DATA_DIR) });
+    } catch (err) {
+      return sendJson(res, 400, { ok: false, error: err.message });
+    }
+  }
+
+  if (pathname === '/api/knowledge/learn-video' && req.method === 'POST') {
+    try {
+      const body = await readJsonBody(req);
+      const inputName = path.basename(String(body.inputName || ''));
+      const inputPath = path.join(UPLOADS_DIR, inputName);
+      if (!inputName || !fs.existsSync(inputPath)) {
+        return sendJson(res, 400, { ok: false, error: 'Vui lòng tải lên hoặc chọn 1 video để AI học.' });
+      }
+      const jobId = `KBLEARN_${Date.now()}_${Math.random().toString(36).slice(2, 5)}`;
+      const jobWorkDir = path.join(WORK_DIR, jobId);
+      const jobState = {
+        id: jobId,
+        type: 'knowledge_learn',
+        status: 'running',
+        brainPhase: 'vision',
+        progressPct: 8,
+        progressText: '1/8 Upload Engine: Đang khởi động AutoEdit Learning Pipeline...',
+        logs: [`📚 Bắt đầu học kỹ năng từ ${inputName}...`],
+        result: null,
+        error: null,
+        createdAt: Date.now()
+      };
+      jobs.set(jobId, jobState);
+
+      (async () => {
+        const resLearn = await analyzeAndLearnReferenceVideo({
+          inputPath,
+          workDir: jobWorkDir,
+          refSource: String(body.refSource || `upload://${inputName}`),
+          videoTitleHint: String(body.videoTitleHint || '').trim(),
+          domainHint: String(body.domainHint || 'auto').trim(),
+          dataDir: DATA_DIR,
+          onProgress: (msg, pct) => {
+            if (typeof pct === 'number') jobState.progressPct = Math.max(jobState.progressPct, Math.min(99, pct));
+            if (msg) {
+              jobState.progressText = msg;
+              jobState.logs.push(msg);
+            }
+          }
+        });
+        jobState.progressPct = 100;
+        jobState.status = 'done';
+        jobState.brainPhase = 'done';
+        jobState.progressText = `✅ Đã trích xuất hồ sơ A–E & cập nhật Kho Kỹ Năng (${resLearn.profile.extractedSkills?.length || 0} kỹ năng)!`;
+        jobState.result = resLearn;
+      })().catch((err) => {
+        jobState.status = 'error';
+        jobState.error = err.message || 'Lỗi trích xuất Knowledge Profile';
+        jobState.logs.push(`❌ ${jobState.error}`);
+      }).finally(() => {
+        try { fs.rmSync(jobWorkDir, { recursive: true, force: true }); } catch (_) {}
+      });
+
+      return sendJson(res, 200, { ok: true, jobId });
+    } catch (err) {
+      return sendJson(res, 400, { ok: false, error: err.message });
+    }
+  }
+
+  if (pathname === '/api/knowledge/skill-feedback' && req.method === 'POST') {
+    try {
+      const body = await readJsonBody(req);
+      const resFb = recordSkillFeedback(DATA_DIR, body || {});
+      return sendJson(res, 200, { ok: true, ...resFb });
+    } catch (err) {
+      return sendJson(res, 400, { ok: false, error: err.message });
+    }
+  }
+
+  if (pathname === '/api/knowledge/profile-delete' && req.method === 'POST') {
+    try {
+      const body = await readJsonBody(req);
+      const resDel = deleteReferenceProfile(DATA_DIR, String(body.id || ''));
+      return sendJson(res, 200, resDel);
+    } catch (err) {
+      return sendJson(res, 400, { ok: false, error: err.message });
+    }
+  }
+
+  if (pathname === '/api/knowledge/export' && req.method === 'GET') {
+    try {
+      const data = exportKnowledgeBase(DATA_DIR);
+      const buf = Buffer.from(JSON.stringify(data, null, 2), 'utf8');
+      res.writeHead(200, {
+        'Content-Type': 'application/json; charset=utf-8',
+        'Content-Disposition': 'attachment; filename="neuralcut-knowledge-base.json"',
+        'Content-Length': buf.length
+      });
+      return res.end(buf);
+    } catch (err) {
+      return sendJson(res, 400, { ok: false, error: err.message });
+    }
+  }
+
+  if (pathname === '/api/knowledge/import' && req.method === 'POST') {
+    try {
+      const body = await readJsonBody(req, 5 * 1024 * 1024);
+      const stats = importKnowledgeBase(DATA_DIR, body);
+      return sendJson(res, 200, { ok: true, stats });
+    } catch (err) {
+      return sendJson(res, 400, { ok: false, error: err.message });
+    }
+  }
+
   if (pathname === '/api/export-source' && req.method === 'GET') {
     try {
       const crcTable = (() => {
@@ -1256,6 +1378,7 @@ const server = http.createServer(async (req, res) => {
             textStyle: reqTextStyle,
             dataDir: DATA_DIR,
             enableHookDirector: body.enableHookDirector !== false,
+            useKnowledgeBase: body.useKnowledgeBase !== false,
             photoPrompt: reqPhotoPrompt,
             photoDurationSec: reqPhotoDurationSec,
             photoCameraMove: reqPhotoCameraMove
